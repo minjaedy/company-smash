@@ -1,4 +1,8 @@
 import {createCharacterPlay} from './character-play.js';
+import {createBuildingDamage} from './building-damage.js';
+import {createAircraftVoice} from './aircraft-audio.js';
+import {createNaturalDisasters} from './natural-disasters.js';
+import {createFirstAttack} from './first-attack.js';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
@@ -125,7 +129,9 @@ function start(){
  function reactNPC(x,z){if(!npc.enabled||npc.cooldown>0||Math.hypot(npc.g.position.x-x,npc.g.position.z-z)>200)return;npc.cooldown=6;npc.scared=6;npc.flying=true;const dx=npc.g.position.x-x,dz=npc.g.position.z-z,len=Math.max(1,Math.hypot(dx,dz));npc.v.set(dx/len*16+6,25,dz/len*16+4);npcBubble=changeLabel(npcBubble,pick(['으아악!','살려줘~!','휴가 좀 다녀올게!']),true);npcBubble.visible=true;}
  function animateNPC(dt){npc.cooldown=Math.max(0,npc.cooldown-dt);npc.scared=Math.max(0,npc.scared-dt);npc.g.visible=npc.enabled;if(!npc.enabled)return;npc.g.rotation.y=Math.atan2(camera.position.x-npc.g.position.x,camera.position.z-npc.g.position.z);if(npc.flying){npc.v.y-=dt*13;if(npc.v.y<0){canopy.visible=true;npc.v.y=Math.max(npc.v.y,-8);npc.v.x*=Math.exp(-dt*.6);npc.v.z*=Math.exp(-dt*.6);}npc.g.position.addScaledVector(npc.v,dt);if(npc.g.position.y<.6){npc.g.position.y=.6;npc.flying=false;canopy.visible=false;}}npcBubble.visible=npc.scared>0;mouth.scale.y=npc.scared>0?1.5:.25;for(let i=0;i<2;i++){arms[i].rotation.z=npc.scared>0?(i?1:-1)*(2.4+Math.sin(time*15)*.25):Math.sin(time*2+i)*.07;legs[i].rotation.x=npc.flying?Math.sin(time*13+i*Math.PI)*.5:0;}}
  resetNPC();
- const characterPlay=createCharacterPlay({canvas:renderer.domElement,npc,arms,legs,mouth,suit:npcSuit,soundEnabled:()=>soundOn,onMode:enabled=>{controls.enabled=!enabled;cameraTween=null;worldPass.scene=enabled?characterPlay.scene:scene;worldPass.camera=enabled?characterPlay.camera:camera;}});
+ const intro=createFirstAttack({camera,controls,npc,mouth,arms,head:()=>npcHead.parent,bubble:()=>npcBubble,label:()=>npcLabel,overlay:$('firstAttack'),dialogue:$('firstDialogue'),viewport:$('viewport')});
+ $('skipIntro').onclick=()=>intro.finish();
+ const characterPlay=createCharacterPlay({canvas:renderer.domElement,npc,arms,legs,mouth,suit:npcSuit,soundEnabled:()=>soundOn,onMode:enabled=>{intro.finish();controls.enabled=!enabled;cameraTween=null;for(const a of aircraft){a.voice?.stop();a.voice=null;}worldPass.scene=enabled?characterPlay.scene:scene;worldPass.camera=enabled?characterPlay.camera:camera;}});
  $('welcomeForm').onsubmit=e=>{e.preventDefault();const name=$('welcomeName').value.trim().slice(0,12);if(!name){$('welcomeName').setAttribute('aria-invalid','true');$('welcomeError').textContent='이름을 입력해 주세요.';$('welcomeName').focus();return;}npc.name=name;$('npcName').value=name;npcLabel=changeLabel(npcLabel,name);characterPlay.syncName();$('welcome').hidden=true;};
  $('npcApply').onclick=()=>{npc.name=$('npcName').value.trim().slice(0,12)||'월요몬';$('npcName').value=npc.name;npcLabel=changeLabel(npcLabel,npc.name);characterPlay.setSuitColor($('npcColor').value);characterPlay.syncName();toast('캐릭터 설정을 적용했어요');};
  $('npcToggle').onclick=()=>{npc.enabled=!npc.enabled;$('npcToggle').setAttribute('aria-pressed',npc.enabled);$('npcToggle').textContent=npc.enabled?'캐릭터 켜짐':'캐릭터 꺼짐';};
@@ -156,7 +162,6 @@ function start(){
  function scorch(x,z,s){if(scorches.length>=30){const old=scorches.shift();scene.remove(old);old.geometry.dispose();old.material.dispose();}const m=new THREE.Mesh(new THREE.CircleGeometry(8*s,48),new THREE.MeshBasicMaterial({color:'#14181a',transparent:true,opacity:.6,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.set(x,.18,z);scene.add(m);scorches.push(m);}
  function boom(x,z,s=1){reactNPC(x,z);s*=1.35;fireball(x,z,s);sparks(x,z,s);scorch(x,z,s);emit(x,1,z,55,9*s,'fire',s*2);emit(x,2,z,35,6*s,'smoke',s*1.6);emit(x,.5,z,20,5*s,'dust',s*5);chunks(x,2,z,25,Math.min(s,2));pressure(x,z,s);const l=new THREE.PointLight('#ff9d3e',130*s,70*s,1.5);l.position.set(x,6,z);scene.add(l);bursts.push({light:l,age:0,life:.75,intensity:l.intensity});flash=Math.max(flash,.22);shake=Math.max(shake,Math.min(s,3)*1.2);playSound('boom',s);}
  function nearest(x,z){return buildings.filter(b=>!b.down&&!b.fall).sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z))[0];}
- function collapse(b){if(!b||b.down)return;shatter(b,{x:b.x,z:b.z},1.45);pressure(b.x,b.z,1);shake=1.5;playSound('rumble',1);}
 
  function schedule(delay,fn){events.push({at:time+delay,fn});}
  const fragmentMaterials=[concrete,dark,windows[0],mat('#a17051',.4,.55)];
@@ -165,17 +170,25 @@ function start(){
  function addFragment(type,p){const pool=fragmentPools[type];if(pool.p.length>=pool.max)pool.p.shift();pool.p.push(p);}
  function updateFragments(dt){for(const pool of fragmentPools){let changed=false;for(let i=0;i<pool.p.length;i++){const p=pool.p[i];if(p.rest)continue;changed=true;p.age+=dt;p.v.y-=22*dt;p.pos.addScaledVector(p.v,dt);p.rot.addScaledVector(p.spin,dt);const floor=Math.max(.2,Math.min(p.size.x,p.size.y,p.size.z)*.35);if(p.pos.y<floor){p.pos.y=floor;p.v.y=Math.abs(p.v.y)*.2;p.v.x*=Math.exp(-dt*7);p.v.z*=Math.exp(-dt*7);p.spin.multiplyScalar(Math.exp(-dt*6));}if(p.age>13){p.pos.y=floor;p.v.set(0,0,0);p.spin.set(0,0,0);p.rest=true;}fragmentDummy.position.copy(p.pos);fragmentDummy.rotation.set(p.rot.x,p.rot.y,p.rot.z);fragmentDummy.scale.copy(p.size);fragmentDummy.updateMatrix();pool.mesh.setMatrixAt(i,fragmentDummy.matrix);}pool.mesh.count=pool.p.length;if(changed)pool.mesh.instanceMatrix.needsUpdate=true;}}
 
- function shatter(b,origin,s){if(!b||b.down)return;b.fall=null;b.down=true;b.group.visible=false;
-  const nx=clamp(Math.round(b.w/7),3,5),nz=clamp(Math.round(b.d/7),3,5),ny=clamp(Math.round(b.h/6),4,13);
+ function shatter(b,origin,s,water=false){if(!b||b.down)return;const height=damage.height(b),centerZ=water?b.group.position.z:b.z;b.fall=null;b.down=true;b.group.visible=false;damage.detachRoof(b);
+  const nx=clamp(Math.round(b.w/7),3,5),nz=clamp(Math.round(b.d/7),3,5),ny=clamp(Math.round(height/6),2,13);
   for(let y=0;y<ny;y++)for(let x=0;x<nx;x++)for(let z=0;z<nz;z++){
-   const px=b.x+(x+.5-nx/2)*b.w/nx,pz=b.z+(z+.5-nz/2)*b.d/nz,py=2+(y+.5)*b.h/ny;
+   const px=b.x+(x+.5-nx/2)*b.w/nx,pz=centerZ+(z+.5-nz/2)*b.d/nz,py=2+(y+.5)*height/ny;
    const outer=x===0||x===nx-1||z===0||z===nz-1;if(!outer&&rand()>.35)continue;
    const localX=(px-b.x)/(b.w*.5),localZ=(pz-b.z)/(b.d*.5),dx=px-origin.x,dz=pz-origin.z,len=Math.max(1,Math.hypot(dx,dz)),force=rnd(22,50)*s;
-   addFragment(outer?(b===copperBuilding?3:2):0,{pos:new THREE.Vector3(px,py,pz),v:new THREE.Vector3(dx/len*force+localX*12+rnd(-9,9),rnd(14,37)*Math.min(s,1.5),dz/len*force+localZ*12+rnd(-9,9)),rot:new THREE.Vector3(),spin:new THREE.Vector3(rnd(-4,4),rnd(-4,4),rnd(-4,4)),size:new THREE.Vector3(b.w/nx*rnd(.5,.85),b.h/ny*rnd(.5,.8),b.d/nz*rnd(.4,.8)),age:0,life:rnd(13,19)});
+   addFragment(outer?(b===copperBuilding?3:2):0,{pos:new THREE.Vector3(px,py,pz),v:water?new THREE.Vector3(localX*5,rnd(-4,8),rnd(27,44)):new THREE.Vector3(dx/len*force+localX*12+rnd(-9,9),rnd(14,37)*Math.min(s,1.5),dz/len*force+localZ*12+rnd(-9,9)),rot:new THREE.Vector3(),spin:new THREE.Vector3(rnd(-4,4),rnd(-4,4),rnd(-4,4)),size:new THREE.Vector3(b.w/nx*rnd(.5,.85),height/ny*rnd(.5,.8),b.d/nz*rnd(.4,.8)),age:0,life:rnd(13,19)});
   }
-  for(let i=0;i<65;i++){const a=rnd(0,6.3),h=rnd(3,b.h);addFragment(i%3===0?0:1,{pos:new THREE.Vector3(b.x+rnd(-b.w/2,b.w/2),h,b.z+rnd(-b.d/2,b.d/2)),v:new THREE.Vector3(Math.cos(a)*rnd(20,65)*s,rnd(9,40),Math.sin(a)*rnd(20,65)*s),rot:new THREE.Vector3(),spin:new THREE.Vector3(rnd(-8,8),rnd(-8,8),rnd(-8,8)),size:new THREE.Vector3(rnd(.3,1.5),rnd(.25,.7),rnd(.5,2)),age:0,life:rnd(9,14)});}
-  emit(b.x,4,b.z,20,8,'dust',4);emit(b.x,b.h*.6,b.z,12,6,'dust',2);
+  for(let i=0;i<65;i++){const a=rnd(0,6.3),h=rnd(1,height);addFragment(i%3===0?0:1,{pos:new THREE.Vector3(b.x+rnd(-b.w/2,b.w/2),h,centerZ+rnd(-b.d/2,b.d/2)),v:water?new THREE.Vector3(rnd(-8,8),rnd(0,12),rnd(30,55)):new THREE.Vector3(Math.cos(a)*rnd(20,65)*s,rnd(9,40),Math.sin(a)*rnd(20,65)*s),rot:new THREE.Vector3(),spin:new THREE.Vector3(rnd(-8,8),rnd(-8,8),rnd(-8,8)),size:new THREE.Vector3(rnd(.3,1.5),rnd(.25,.7),rnd(.5,2)),age:0,life:rnd(9,14)});}
+  emit(b.x,4,centerZ,20,8,water?'cloud':'dust',4);emit(b.x,height*.6,centerZ,12,6,water?'cloud':'dust',2);
  }
+
+ const damage=createBuildingDamage({renderer,scene,buildings,targets,boxGeometry:boxGeo,concrete,dark,emit,addFragment,copperBuilding,onCollapse:shatter,onImpact:(x,y,z,kind)=>{emit(x,y,z,kind==='lightning'?4:12,3,'fire',1);shake=Math.max(shake,.45);reactNPC(x,z);}});
+ const swept=[];
+ const disasters=createNaturalDisasters({scene,buildings,damage,emit,flash:value=>{flash=Math.max(flash,value);},thunder:s=>playSound('rumble',s),sweep:(b,s)=>{if(b.sweeping||b.down)return;b.sweeping=true;swept.push({b,s,age:0,origin:b.group.position.clone()});reactNPC(b.x,b.z);}});
+ function updateSwept(dt){for(let i=swept.length-1;i>=0;i--){const q=swept[i],b=q.b;q.age+=dt;const t=Math.min(1,q.age/1.8);b.group.position.z=q.origin.z+30*t*t;b.group.position.y=q.origin.y-4*t;b.group.rotation.x=t*.9;
+  if(b.damage){b.damage.roof.visible=false;b.damage.plane.constant=damage.height(b)+.3-4*t;}
+  if(t>=1){shatter(b,{x:b.x,z:b.z-50},q.s*.55,true);b.sweeping=false;swept.splice(i,1);}
+ }}
 
  function nuclearVFX(x,z,s){
   boom(x,z,s*2.7);flash=.94;shake=3.1;
@@ -190,74 +203,102 @@ function start(){
   for(const b of buildings){const d=Math.hypot(b.x-x,b.z-z);if(d<100*s)schedule(.25+d/120,()=>shatter(b,{x,z},s));}
   toast('충격파 · 버섯구름');
  }
- function dropScene(x,z,s){cameraTween={from:camera.position.clone(),to:new THREE.Vector3(x+(mobile?165:195),mobile?260:220,z+(mobile?350:285)),targetFrom:controls.target.clone(),targetTo:new THREE.Vector3(x,65,z),t:0};
+ function dropScene(x,z,s){
   const g=new THREE.Group(),body=new THREE.Mesh(new THREE.CapsuleGeometry(.85,4,5,10),mat('#777c7d',.3,.6));body.userData.ownGeometry=true;body.userData.ownMaterial=true;g.add(body);
   for(let i=0;i<4;i++){const fin=box(g,.12,1.7,2.5,0,2.3,0,dark);fin.rotation.y=i*Math.PI/2;}
-  const halo=new THREE.PointLight('#e1b78d',3,14);g.add(halo);g.position.set(x+12,220,z-9);scene.add(g);projectiles.push({g,x,z,s,age:0,life:2.6});
-  toast('낙하 중');
+  const halo=new THREE.PointLight('#e1b78d',3,14);g.add(halo);const from=intro.played?new THREE.Vector3(x+12,220,z-9):npc.g.position.clone().add(new THREE.Vector3(-8,45,-12));g.position.copy(from);scene.add(g);projectiles.push({g,x,z,s,from,age:0,life:2.6});
+  toast('낙하 중');return {position:()=>g.position.clone()};
+ }
+ function missileScene(x,z,s,target){
+  const g=new THREE.Group(),body=new THREE.Mesh(new THREE.CylinderGeometry(.55,.7,6.2,12),mat('#a3a9a6',.3,.65));body.userData.ownGeometry=true;body.userData.ownMaterial=true;g.add(body);
+  const nose=new THREE.Mesh(new THREE.ConeGeometry(.55,2,12),dark);nose.position.y=4.1;nose.userData.ownGeometry=true;g.add(nose);
+  for(let i=0;i<4;i++){const fin=box(g,.1,1.8,2.8,0,-2.4,0,dark);fin.rotation.y=i*Math.PI/2;}
+  const flame=new THREE.Mesh(new THREE.ConeGeometry(.75,4,10),new THREE.MeshBasicMaterial({color:'#ffad52',toneMapped:false}));flame.position.y=-5;flame.rotation.z=Math.PI;flame.userData.ownGeometry=true;flame.userData.ownMaterial=true;g.add(flame);
+  const end=new THREE.Vector3(x,target?damage.height(target)*.8:2,z),from=intro.played?end.clone().add(new THREE.Vector3(-75,65,-100)):npc.g.position.clone().add(new THREE.Vector3(-8,45,-12));g.position.copy(from);g.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),end.clone().sub(from).normalize());scene.add(g);
+  projectiles.push({kind:'missile',g,x,z,s,from,end,target,age:0,life:2.4,trail:0});return {position:()=>g.position.clone()};
  }
  function disposeProjectile(p){scene.remove(p.g);p.g.traverse(o=>{if(o.userData.ownGeometry)o.geometry.dispose();if(o.userData.ownMaterial)o.material.dispose();});}
  const jetMat=mat('#a5adb0',.4,.65), glassMat=mat('#1e4d63',.22,.7);
  function wing(g,points,material){const sh=new THREE.Shape();sh.moveTo(...points[0]);for(const p of points.slice(1))sh.lineTo(...p);sh.closePath();const geo=new THREE.ExtrudeGeometry(sh,{depth:.17,bevelEnabled:false});const m=new THREE.Mesh(geo,material);m.rotation.x=Math.PI/2;g.add(m);m.userData.ownGeometry=true;return m;}
- function flying(kind,x,z){const g=new THREE.Group();let rotor=null;
+ function flying(kind,x,z,power,target){const g=new THREE.Group();let rotor=null;
   if(kind==='jet'){const body=new THREE.Mesh(new THREE.ConeGeometry(1.3,14,12),jetMat);body.rotation.x=-Math.PI/2;g.add(body);body.userData.ownGeometry=true;wing(g,[[0,-5],[-10,3],[-8,4],[0,1],[8,4],[10,3]],jetMat);box(g,1.5,1,4,0,.65,-1,glassMat);wing(g,[[0,4],[-4,7],[4,7]],jetMat);box(g,.18,2.3,2.3,0,1,4,jetMat);g.position.set(x-140,92,z-80);g.rotation.y=-Math.PI/2-.35;}
   else{const body=new THREE.Mesh(new THREE.SphereGeometry(1,16,10),dark);body.scale.set(2.2,2,4.5);g.add(body);body.userData.ownGeometry=true;box(g,3.5,1.4,2.6,0,.6,-2.4,glassMat);box(g,.7,.75,8,0,.2,6,dark);rotor=new THREE.Group();rotor.position.y=2.8;g.add(rotor);box(rotor,17,.13,.5,0,0,0,dark);box(rotor,.5,.13,17,0,0,0,dark);for(const q of [-2.2,2.2]){box(g,.16,.16,8,q,-2.6,0,edge);box(g,.17,1.2,.17,q,-2,1,edge);box(g,.17,1.2,.17,q,-2,-1,edge);}box(g,.17,2.5,2,0,1.3,9,dark);g.position.set(x-100,65,z-65);}
-  scene.add(g);aircraft.push({g,kind,x,z,age:0,life:kind==='jet'?6.5:10,rotor});
-  if(kind==='jet'){for(let i=0;i<4;i++)schedule(2.1+i*.25,()=>boom(x-18+i*12,z+(i-1)*3,strength*.6));}
-  else{for(let i=0;i<4;i++)schedule(3+i*.65,()=>{emit(x,1,z,12,3,'dust',4);boom(x+rnd(-14,14),z+rnd(-10,10),strength*.4);});}
+  const introFrom=intro.played?null:npc.g.position.clone().add(new THREE.Vector3(-8,45,-12));if(introFrom)g.position.copy(introFrom);scene.add(g);aircraft.push({g,kind,x,z,age:0,life:kind==='jet'?6.5:10,rotor,introFrom});
+  const count=kind==='jet'?5:6;
+  for(let i=0;i<count;i++)schedule((kind==='jet'?2.1:3)+i*(kind==='jet'?.42:.6),()=>{const b=target&&!target.down?target:nearest(x,z);const px=b?b.x+rnd(-b.w*.3,b.w*.3):x+rnd(-14,14),pz=b?b.z+rnd(-b.d*.3,b.d*.3):z+rnd(-10,10);boom(px,pz,power*.35);if(b&&Math.hypot(b.x-x,b.z-z)<65)damage.hit(b,kind,power,px,pz);});
+  return {position:()=>g.position.clone()};
  }
  let audio;
  function playSound(type,s=1){if(!soundOn)return;try{audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();const duration=type==='rumble'?2.5:1.4;const buffer=audio.createBuffer(1,Math.floor(audio.sampleRate*duration),audio.sampleRate);const a=buffer.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=(Math.random()*2-1)*Math.pow(1-i/a.length,2);const src=audio.createBufferSource();src.buffer=buffer;const f=audio.createBiquadFilter();f.type='lowpass';f.frequency.value=type==='rumble'?140:650;const gain=audio.createGain();gain.gain.value=.22*Math.min(s,1.5);src.connect(f).connect(gain).connect(audio.destination);src.start();src.onended=()=>{src.disconnect();f.disconnect();gain.disconnect();};const osc=audio.createOscillator(),og=audio.createGain();osc.frequency.setValueAtTime(70,audio.currentTime);osc.frequency.exponentialRampToValueAtTime(25,audio.currentTime+.5);og.gain.setValueAtTime(.12,audio.currentTime);og.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.7);osc.connect(og).connect(audio.destination);osc.start();osc.stop(audio.currentTime+.75);osc.onended=()=>{osc.disconnect();og.disconnect();};}catch{}}
- const descriptions={burst:['폭발','화염, 검은 연기와 흩어지는 파편'],wave:['핵폭발 효과','낙하 → 섬광 → 충격파 → 버섯구름'],collapse:['건물 붕괴','건물을 선택하고 무너지는 순간을 포착'],flyby:['항공 연출','도심을 스치는 항공기와 연속 효과'],heli:['헬기 연출','회전하는 로터, 저공 비행과 먼지']};
+ const descriptions={burst:['미사일','한 발씩 날아와 건물을 조금씩 파손'],wave:['핵폭발','낙하 → 섬광 → 충격파 → 버섯구름'],flyby:['비행기','엔진음과 함께 차례로 무너지는 층'],heli:['헬기','로터 소리 · 연속 타격 · 점진적 파손'],disaster:['자연재해','거대한 쓰나미가 천천히 도시를 쓸어가는 장면']};
  function selectEffect(name){effect=name;for(const b of document.querySelectorAll('[data-effect]')){const yes=b.dataset.effect===name;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes);}[$('effectName').textContent,$('effectDescription').textContent]=descriptions[name];}
- function trigger(){if(!$('welcome').hidden||time-lastTrigger<.35)return;document.body.classList.add('has-played');lastTrigger=time;takes++;$('takes').textContent=String(takes).padStart(2,'0');const{x,z}=marker.position;
-  if(effect==='burst'){boom(x,z,strength);if(chosen)collapse(chosen);}
-  if(effect==='wave')dropScene(x,z,strength);
-  if(effect==='collapse'){const b=chosen&&!chosen.down?chosen:nearest(x,z);if(b){collapse(b);marker.position.set(b.x,.7,b.z);}else toast('도시를 복원하면 다시 시작할 수 있어요.');}
-  if(effect==='flyby')flying('jet',x,z);if(effect==='heli')flying('heli',x,z);
+ function trigger(){if(!$('welcome').hidden||intro.active||time-lastTrigger<.35)return;if(effect==='disaster'&&disasters.active){toast('쓰나미가 지나가는 중이에요');return;}document.body.classList.add('has-played');lastTrigger=time;takes++;$('takes').textContent=String(takes).padStart(2,'0');const{x,z}=marker.position,target=chosen&&!chosen.down&&!chosen.sweeping?chosen:null;let threat;
+  if(effect==='burst')threat=missileScene(x,z,strength,target);
+  if(effect==='wave')threat=dropScene(x,z,strength);
+  if(effect==='flyby')threat=flying('jet',x,z,strength,target);if(effect==='heli')threat=flying('heli',x,z,strength,target);
+  if(effect==='disaster')threat=disasters.start(0,0,strength,target);
+  let exit=camera.position.clone(),exitTarget=controls.target.clone();
+  if(effect==='wave'){exit.set(x+195,250,z+320);exitTarget.set(x,65,z);}
+  if(effect==='disaster'){exit.set(mobile?235:300,mobile?310:250,mobile?440:390);exitTarget.set(0,45,0);}
+  cameraTween=null;
+  if(threat&&!intro.played)intro.start(threat.position,exit,exitTarget);
+  else if(effect==='wave'||effect==='disaster')cameraTween={from:camera.position.clone(),to:exit,targetFrom:controls.target.clone(),targetTo:exitTarget,t:0};
   $('trigger').classList.remove('pulse');void $('trigger').offsetWidth;$('trigger').classList.add('pulse');
  }
 
- function disposeAircraft(a){scene.remove(a.g);a.g.traverse(o=>{if(o.userData.ownGeometry)o.geometry.dispose();});}
- function reset(){resetNPC();document.body.classList.remove('has-played');for(const f of fireballs){scene.remove(f.mesh);f.mesh.material.dispose();}fireballs.length=0;for(const m of scorches){scene.remove(m);m.geometry.dispose();m.material.dispose();}scorches.length=0;for(const p of fragmentPools){p.p=[];p.mesh.count=0;}events.length=0;projectiles.forEach(disposeProjectile);projectiles.length=0;smoke.clear();fire.clear();for(const d of debris)scene.remove(d.mesh);debris.length=0;for(const r of rings){scene.remove(r.mesh);r.mesh.geometry.dispose();r.mesh.material.dispose();}rings.length=0;for(const b of bursts)scene.remove(b.light);bursts.length=0;aircraft.forEach(disposeAircraft);aircraft.length=0;for(const b of buildings){b.group.position.set(b.x,.3,b.z);b.group.rotation.set(0,0,0);b.group.scale.set(1,b.baseScale||1,1);b.group.visible=true;b.down=false;b.fall=null;}shake=flash=0;lastTrigger=-10;toast('도시를 복원했어요');}
+ function disposeAircraft(a){a.voice?.stop();scene.remove(a.g);a.g.traverse(o=>{if(o.userData.ownGeometry)o.geometry.dispose();});}
+ function reset(){intro.reset();cameraTween=null;disasters.reset();damage.reset();swept.length=0;resetNPC();document.body.classList.remove('has-played');for(const f of fireballs){scene.remove(f.mesh);f.mesh.material.dispose();}fireballs.length=0;for(const m of scorches){scene.remove(m);m.geometry.dispose();m.material.dispose();}scorches.length=0;for(const p of fragmentPools){p.p=[];p.mesh.count=0;}events.length=0;projectiles.forEach(disposeProjectile);projectiles.length=0;smoke.clear();fire.clear();for(const d of debris)scene.remove(d.mesh);debris.length=0;for(const r of rings){scene.remove(r.mesh);r.mesh.geometry.dispose();r.mesh.material.dispose();}rings.length=0;for(const b of bursts)scene.remove(b.light);bursts.length=0;aircraft.forEach(disposeAircraft);aircraft.length=0;for(const b of buildings){b.group.position.set(b.x,.3,b.z);b.group.rotation.set(0,0,0);b.group.scale.set(1,b.baseScale||1,1);b.group.visible=true;b.down=false;b.fall=null;b.sweeping=false;}shake=flash=0;lastTrigger=-10;toast('도시를 복원했어요');}
  const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();let down=null;
- renderer.domElement.addEventListener('pointerdown',e=>{if(characterPlay.active){down=null;return;}down={x:e.clientX,y:e.clientY,t:performance.now()};cameraTween=null;});
- renderer.domElement.addEventListener('pointerup',e=>{if(characterPlay.active){down=null;return;}if(!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>7||performance.now()-down.t>500)return;mouse.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);ray.setFromCamera(mouse,camera);const hit=ray.intersectObjects(targets).find(h=>!h.object.userData.building?.down);if(hit){chosen=hit.object.userData.building||null;marker.position.set(chosen?chosen.x:clamp(hit.point.x,-345,345),.7,chosen?chosen.z:clamp(hit.point.z,-240,240));marker.scale.setScalar(chosen?Math.max(chosen.w,chosen.d)/9:1);trigger();}down=null;});
+ renderer.domElement.addEventListener('pointerdown',e=>{if(characterPlay.active||intro.active){down=null;return;}down={x:e.clientX,y:e.clientY,t:performance.now()};cameraTween=null;});
+ renderer.domElement.addEventListener('pointerup',e=>{if(characterPlay.active||intro.active){down=null;return;}if(!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>7||performance.now()-down.t>500)return;mouse.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);ray.setFromCamera(mouse,camera);const hit=ray.intersectObjects(targets).find(h=>{const b=h.object.userData.building;return !b||(!b.down&&!b.sweeping&&h.point.y<=damage.height(b)+.9);});if(hit){chosen=hit.object.userData.building||null;marker.position.set(chosen?chosen.x:clamp(hit.point.x,-345,345),.7,chosen?chosen.z:clamp(hit.point.z,-240,240));marker.scale.setScalar(chosen?Math.max(chosen.w,chosen.d)/9:1);trigger();}down=null;});
  for(const b of document.querySelectorAll('[data-effect]'))b.onclick=()=>selectEffect(b.dataset.effect);
  $('trigger').onclick=trigger;$('reset').onclick=reset;
  $('panelToggle').onclick=()=>{const panel=document.querySelector('.right-panel');const open=panel.classList.toggle('expanded');$('panelToggle').setAttribute('aria-expanded',open);};
  $('scale').oninput=e=>{strength=Number(e.target.value);$('scaleValue').textContent=strength.toFixed(1)+'×';};
- function lighting(t){const night=clamp((t-.48)/.52,0,1),day=clamp(1-t/.5,0,1);sun.intensity=lerp(3.3,.12,night);sun.color.set(day>.65?'#fff1d4':'#ffc48b');sun.position.y=lerp(230,38,clamp(t/.55,0,1));hemi.intensity=lerp(.95,.3,night);hemi.color.set('#bddce6');const top=new THREE.Color('#6b8f9f').lerp(new THREE.Color('#091320'),night),bottom=new THREE.Color('#91a4b0').lerp(new THREE.Color('#263547'),night);sky.material.uniforms.top.value.copy(top);sky.material.uniforms.bottom.value.copy(bottom);scene.fog.color.copy(bottom);scene.background.copy(bottom);for(const m of windows)m.emissiveIntensity=lerp(.035,.62,night);lampmat.emissiveIntensity=lerp(.4,4,night);scene.environmentIntensity=lerp(.65,.12,night);renderer.toneMappingExposure=lerp(1.02,1.28,night);$('timeValue').textContent=t<.18?'DAYLIGHT':t<.6?'GOLDEN HOUR':'BLUE NIGHT';}
+ function lighting(t){const night=clamp((t-.48)/.52,0,1),day=clamp(1-t/.5,0,1);sun.intensity=lerp(3.3,.12,night);sun.color.set(day>.65?'#fff1d4':'#ffc48b');sun.position.y=lerp(230,38,clamp(t/.55,0,1));hemi.intensity=lerp(.95,.3,night);hemi.color.set('#bddce6');const top=new THREE.Color('#6b8f9f').lerp(new THREE.Color('#091320'),night),bottom=new THREE.Color('#91a4b0').lerp(new THREE.Color('#263547'),night);sky.material.uniforms.top.value.copy(top);sky.material.uniforms.bottom.value.copy(bottom);scene.fog.color.copy(bottom);scene.background.copy(bottom);for(const m of windows)m.emissiveIntensity=lerp(.035,.62,night);damage.syncLighting();lampmat.emissiveIntensity=lerp(.4,4,night);scene.environmentIntensity=lerp(.65,.12,night);renderer.toneMappingExposure=lerp(1.02,1.28,night);$('timeValue').textContent=t<.18?'DAYLIGHT':t<.6?'GOLDEN HOUR':'BLUE NIGHT';}
  $('time').oninput=e=>lighting(Number(e.target.value));lighting(.26);
  $('slow').onclick=()=>{slow=!slow;$('slow').setAttribute('aria-pressed',slow);toast(slow?'시간을 4배 느리게 재생해요':'기본 속도로 돌아왔어요');};
  $('auto').onclick=()=>{controls.autoRotate=!controls.autoRotate;$('auto').setAttribute('aria-pressed',controls.autoRotate);};
- $('sound').onclick=()=>{soundOn=!soundOn;$('sound').setAttribute('aria-pressed',soundOn);$('sound').textContent=soundOn?'소리 켜짐':'소리 꺼짐';if(soundOn){audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume();toast('효과음을 켰어요');}};
+ $('sound').onclick=()=>{soundOn=!soundOn;$('sound').setAttribute('aria-pressed',soundOn);$('sound').textContent=soundOn?'소리 켜짐':'소리 꺼짐';if(!soundOn)for(const a of aircraft){a.voice?.stop();a.voice=null;}if(soundOn){audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume();toast('효과음을 켰어요');}};
  function cinema(yes){document.body.classList.toggle('cinema',yes);$('returnUI').hidden=!yes;}
  $('clean').onclick=()=>cinema(true);$('returnUI').onclick=()=>cinema(false);
  const views={orbit:[[focus.x+openingOffset.x,focus.y+openingOffset.y,focus.z+openingOffset.z],[focus.x,focus.y,focus.z]],street:[[210,9,10],[-150,24,0]],aerial:[[0,340,65],[0,0,0]]};
  for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{const v=views[b.dataset.view];cameraTween={from:camera.position.clone(),to:new THREE.Vector3(...v[0]),targetFrom:controls.target.clone(),targetTo:new THREE.Vector3(...v[1]),t:0};for(const o of document.querySelectorAll('[data-view]'))o.setAttribute('aria-pressed',o===b);};
  $('quality').onclick=()=>{quality=!quality;renderer.setPixelRatio(quality?Math.min(devicePixelRatio,mobile?1.25:1.6):1);sun.castShadow=quality;renderer.shadowMap.needsUpdate=true;bloom.enabled=quality;$('quality').textContent=quality?'화질 · 높음':'화질 · 가볍게';$('qualityLabel').textContent=quality?'HIGH':'LITE';resize();};
  $('capture').onclick=()=>{composer.render();const link=document.createElement('a');link.download='CITYFRAME-'+Date.now()+'.png';link.href=renderer.domElement.toDataURL('image/png');link.click();toast('현재 장면을 PNG로 저장했어요');};
- document.addEventListener('keydown',e=>{if(!$('welcome').hidden)return;if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(characterPlay.active){characterPlay.key(e);return;}if(e.code==='Space'){e.preventDefault();trigger();}if(e.key.toLowerCase()==='r')reset();if(e.key==='Escape')cinema(false);if(/[1-5]/.test(e.key)&&e.key.length===1)selectEffect(Object.keys(descriptions)[Number(e.key)-1]);});
+ document.addEventListener('keydown',e=>{if(!$('welcome').hidden)return;if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(intro.active){if(e.key==='Escape')intro.finish();return;}if(characterPlay.active){characterPlay.key(e);return;}if(e.code==='Space'){e.preventDefault();trigger();}if(e.key.toLowerCase()==='r')reset();if(e.key==='Escape')cinema(false);if(/[1-5]/.test(e.key)&&e.key.length===1)selectEffect(Object.keys(descriptions)[Number(e.key)-1]);});
  function resize(){if(characterPlay.active)characterPlay.resize();camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);for(const p of [smoke,fire])p.material.uniforms.px.value=innerHeight*renderer.getPixelRatio()*.9;}
  addEventListener('resize',resize);let last=performance.now(),frame=0,shakeOffset=new THREE.Vector3();
  document.addEventListener('visibilitychange',()=>{last=performance.now();if(document.hidden&&audio?.state==='running')audio.suspend();else if(!document.hidden&&soundOn)audio?.resume();});
  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;});
- function animate(now){requestAnimationFrame(animate);if(document.hidden){last=now;return;}let realDt=clamp((now-last)/1000,0,.045);last=now;if(characterPlay.active){characterPlay.update(realDt);composer.render();frame++;return;}const dt=realDt*(slow?.25:1);time+=dt;
+ function animate(now){requestAnimationFrame(animate);if(document.hidden){last=now;return;}let realDt=clamp((now-last)/1000,0,.045);last=now;if(characterPlay.active){characterPlay.update(realDt);composer.render();frame++;return;}const dt=realDt*(intro.active?intro.worldSpeed:(slow?.25:1));time+=dt;
   camera.position.sub(shakeOffset);shakeOffset.set(0,0,0);
-  if(cameraTween){const c=cameraTween;c.t=Math.min(c.t+realDt,1);const p=c.t*c.t*(3-2*c.t);camera.position.lerpVectors(c.from,c.to,p);controls.target.lerpVectors(c.targetFrom,c.targetTo,p);if(c.t===1)cameraTween=null;}controls.update(realDt);
+  if(cameraTween){const c=cameraTween;c.t=Math.min(c.t+realDt,1);const p=c.t*c.t*(3-2*c.t);camera.position.lerpVectors(c.from,c.to,p);controls.target.lerpVectors(c.targetFrom,c.targetTo,p);if(c.t===1)cameraTween=null;}if(!intro.active)controls.update(realDt);
   for(let i=events.length-1;i>=0;i--)if(time>=events[i].at){const e=events.splice(i,1)[0];e.fn();}
-  animateNPC(dt);updateFragments(dt);for(let i=fireballs.length-1;i>=0;i--){const f=fireballs[i];f.age+=dt;const t=f.age/f.life;f.mesh.scale.setScalar((2+Math.sin(Math.min(t*1.8,1)*Math.PI*.5)*5)*f.s);f.mesh.position.y=3+t*7*f.s;f.mesh.material.uniforms.age.value=f.age;f.mesh.material.uniforms.fade.value=Math.max(0,1-t*t);if(t>=1){scene.remove(f.mesh);f.mesh.material.dispose();fireballs.splice(i,1);}}
-  for(let i=projectiles.length-1;i>=0;i--){const p=projectiles[i];p.age+=dt;const t=clamp(p.age/p.life,0,1),y=220*(1-t*t);p.g.position.set(p.x+12*(1-t),y,p.z-9*(1-t));p.g.rotation.z=.05*Math.sin(t*10);p.g.rotation.y+=dt*2;if(t>=1){disposeProjectile(p);projectiles.splice(i,1);nuclearVFX(p.x,p.z,p.s);}}
+  animateNPC(dt);damage.update(dt);disasters.update(dt);updateSwept(dt);updateFragments(dt);for(let i=fireballs.length-1;i>=0;i--){const f=fireballs[i];f.age+=dt;const t=f.age/f.life;f.mesh.scale.setScalar((2+Math.sin(Math.min(t*1.8,1)*Math.PI*.5)*5)*f.s);f.mesh.position.y=3+t*7*f.s;f.mesh.material.uniforms.age.value=f.age;f.mesh.material.uniforms.fade.value=Math.max(0,1-t*t);if(t>=1){scene.remove(f.mesh);f.mesh.material.dispose();fireballs.splice(i,1);}}
+  for(let i=projectiles.length-1;i>=0;i--){const p=projectiles[i];p.age+=dt;const t=clamp(p.age/p.life,0,1);
+   if(p.kind==='missile'){
+    p.g.position.lerpVectors(p.from,p.end,t*t);p.trail+=dt;if(p.trail>.045){p.trail=0;emit(p.g.position.x,p.g.position.y,p.g.position.z,2,1.6,'smoke',.2,.45);}
+    if(t>=1){disposeProjectile(p);projectiles.splice(i,1);boom(p.x,p.z,p.s*.5);damage.hit(p.target,'missile',p.s,p.x,p.z);}
+   }else{p.g.position.lerpVectors(p.from,new THREE.Vector3(p.x,1,p.z),t*t);p.g.rotation.z=.05*Math.sin(t*10);p.g.rotation.y+=dt*2;if(t>=1){disposeProjectile(p);projectiles.splice(i,1);nuclearVFX(p.x,p.z,p.s);}}
+  }
   for(let i=bursts.length-1;i>=0;i--){const b=bursts[i];b.age+=dt;b.light.intensity=b.intensity*Math.pow(Math.max(0,1-b.age/b.life),2);if(b.age>b.life){scene.remove(b.light);bursts.splice(i,1);}}
   for(let i=rings.length-1;i>=0;i--){const r=rings[i];r.age+=dt;const p=r.age/r.life;r.mesh.scale.setScalar(1+p*55*r.s);r.mesh.material.opacity=(1-p)*.35;if(p>=1){scene.remove(r.mesh);r.mesh.geometry.dispose();r.mesh.material.dispose();rings.splice(i,1);}}
   for(let i=debris.length-1;i>=0;i--){const d=debris[i];d.age+=dt;d.v.y-=28*dt;d.mesh.position.addScaledVector(d.v,dt);d.mesh.rotation.x+=d.rot.x*dt;d.mesh.rotation.y+=d.rot.y*dt;d.mesh.rotation.z+=d.rot.z*dt;const floor=d.heavy?Math.max(.4,d.mesh.scale.y*.3):.3;if(d.mesh.position.y<floor){d.mesh.position.y=floor;d.v.y=Math.abs(d.v.y)*.24;d.v.x*=.75;d.v.z*=.75;d.rot.multiplyScalar(.7);}if(d.age>d.life-1)d.mesh.scale.multiplyScalar(Math.exp(-dt*2.7));if(d.age>d.life){scene.remove(d.mesh);debris.splice(i,1);}}
-  for(let i=aircraft.length-1;i>=0;i--){const a=aircraft[i];a.age+=dt;const t=a.age;if(a.kind==='jet'){a.g.position.set(a.x-140+t*52,92+Math.sin(t)*2,a.z-80+t*25);a.g.rotation.z=Math.sin(t*.7)*.12;}else{const p=Math.min(t/3,1);a.g.position.set(lerp(a.x-100,a.x-12,p)+Math.sin(t)*3,65+Math.sin(t*1.7)*1.2,a.z-45+Math.sin(t*.7)*5);a.g.rotation.z=Math.sin(t)*.03;a.rotor.rotation.y+=dt*48;if(t>7)a.g.position.x+=(t-7)**2*16;}if(t>a.life){disposeAircraft(a);aircraft.splice(i,1);}}
+  for(let i=aircraft.length-1;i>=0;i--){const a=aircraft[i];a.age+=dt;const t=a.age;if(soundOn){try{audio??=new (window.AudioContext||window.webkitAudioContext)();a.voice??=createAircraftVoice(audio,a.kind);a.voice.update(t,a.life);}catch{}}if(a.kind==='jet'){a.g.position.set(a.x-140+t*52,92+Math.sin(t)*2,a.z-80+t*25);a.g.rotation.z=Math.sin(t*.7)*.12;}else{const p=Math.min(t/3,1);a.g.position.set(lerp(a.x-100,a.x-12,p)+Math.sin(t)*3,65+Math.sin(t*1.7)*1.2,a.z-45+Math.sin(t*.7)*5);a.g.rotation.z=Math.sin(t)*.03;a.rotor.rotation.y+=dt*48;if(t>7)a.g.position.x+=(t-7)**2*16;}if(a.introFrom&&t<1.7)a.g.position.lerpVectors(a.introFrom,a.g.position,Math.min(1,t/1.7));if(t>a.life){disposeAircraft(a);aircraft.splice(i,1);}}
   smoke.update(dt);fire.update(dt);for(const c of traffic){c.g.position.x+=dt*c.speed*c.dir;if(c.g.position.x>355)c.g.position.x=-355;if(c.g.position.x< -355)c.g.position.x=355;}
 
-  ring.rotation.z=time*.15;markmat.opacity=.55+Math.sin(time*2)*.18;
+  intro.update(realDt);ring.rotation.z=time*.15;markmat.opacity=.55+Math.sin(time*2)*.18;
   if(shake>.01){shake*=Math.exp(-dt*2.5);shakeOffset.set(Math.sin(now*.063)*shake*.35,Math.sin(now*.079)*shake*.22,Math.cos(now*.071)*shake*.24);camera.position.add(shakeOffset);}flash*=Math.exp(-realDt*3.2);$('flash').style.opacity=flash.toFixed(3);
-  if(frame%15===0){$('viewport').dataset.drawCalls=String(renderer.info.render.calls);$('clock').textContent=String(Math.floor(time/60)).padStart(2,'0')+':'+String(Math.floor(time%60)).padStart(2,'0');$('viewport').dataset.activeParticles=String(smoke.p.length+fire.p.length);$('viewport').dataset.collapsed=String(buildings.filter(b=>b.down).length);$('viewport').dataset.fragments=String(fragmentPools.reduce((n,p)=>n+p.p.length,0));}
+  if(frame%15===0){$('viewport').dataset.drawCalls=String(renderer.info.render.calls);$('clock').textContent=String(Math.floor(time/60)).padStart(2,'0')+':'+String(Math.floor(time%60)).padStart(2,'0');$('viewport').dataset.activeParticles=String(smoke.p.length+fire.p.length);$('viewport').dataset.collapsed=String(buildings.filter(b=>b.down).length);$('viewport').dataset.fragments=String(fragmentPools.reduce((n,p)=>n+p.p.length,0));
+   $('viewport').dataset.damaged=String(buildings.filter(b=>b.damage&&!b.down).length);
+   $('viewport').dataset.damageHits=String(buildings.reduce((n,b)=>n+(b.damage?.hits||0),0));
+   $('viewport').dataset.selectedHeight=chosen?damage.height(chosen).toFixed(2):'';
+   $('viewport').dataset.selectedRemaining=chosen?.damage?.remaining.toFixed(3)||'1';
+   $('viewport').dataset.aircraftVoices=String(aircraft.filter(a=>a.voice).length);
+   $('viewport').dataset.storm=String(disasters.active);$('viewport').dataset.lightning=String(disasters.lightningCount);
+   $('viewport').dataset.swept=String(disasters.sweptCount);$('viewport').dataset.waveCrest=String(disasters.crest??'');
+   $('viewport').dataset.sweeping=String(swept.length);}
   composer.render();if(frame===1){$('loading').style.opacity='0';setTimeout(()=>$('loading').hidden=true,600);$('viewport').dataset.ready='true';}frame++;
  }
  requestAnimationFrame(animate);
