@@ -1,6 +1,7 @@
 import {createCharacterPlay} from './character-play.js';
 import {createBuildingDamage} from './building-damage.js';
 import {createAircraftVoice} from './aircraft-audio.js';
+import {createProjectileVoice} from './flight-audio.js';
 import {createNaturalDisasters} from './natural-disasters.js';
 import {createFirstAttack} from './first-attack.js';
 import * as THREE from 'three';
@@ -131,7 +132,7 @@ function start(){
  resetNPC();
  const intro=createFirstAttack({camera,controls,npc,mouth,arms,head:()=>npcHead.parent,bubble:()=>npcBubble,label:()=>npcLabel,overlay:$('firstAttack'),dialogue:$('firstDialogue'),viewport:$('viewport')});
  $('skipIntro').onclick=()=>intro.finish();
- const characterPlay=createCharacterPlay({canvas:renderer.domElement,npc,arms,legs,mouth,suit:npcSuit,soundEnabled:()=>soundOn,onMode:enabled=>{intro.finish();controls.enabled=!enabled;cameraTween=null;for(const a of aircraft){a.voice?.stop();a.voice=null;}worldPass.scene=enabled?characterPlay.scene:scene;worldPass.camera=enabled?characterPlay.camera:camera;}});
+ const characterPlay=createCharacterPlay({canvas:renderer.domElement,npc,arms,legs,mouth,suit:npcSuit,soundEnabled:()=>soundOn,onMode:enabled=>{intro.finish();controls.enabled=!enabled;cameraTween=null;for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}worldPass.scene=enabled?characterPlay.scene:scene;worldPass.camera=enabled?characterPlay.camera:camera;}});
  $('welcomeForm').onsubmit=e=>{e.preventDefault();const name=$('welcomeName').value.trim().slice(0,12);if(!name){$('welcomeName').setAttribute('aria-invalid','true');$('welcomeError').textContent='이름을 입력해 주세요.';$('welcomeName').focus();return;}npc.name=name;$('npcName').value=name;npcLabel=changeLabel(npcLabel,name);characterPlay.syncName();$('welcome').hidden=true;};
  $('npcApply').onclick=()=>{npc.name=$('npcName').value.trim().slice(0,12)||'월요몬';$('npcName').value=npc.name;npcLabel=changeLabel(npcLabel,npc.name);characterPlay.setSuitColor($('npcColor').value);characterPlay.syncName();toast('캐릭터 설정을 적용했어요');};
  $('npcToggle').onclick=()=>{npc.enabled=!npc.enabled;$('npcToggle').setAttribute('aria-pressed',npc.enabled);$('npcToggle').textContent=npc.enabled?'캐릭터 켜짐':'캐릭터 꺼짐';};
@@ -217,7 +218,7 @@ function start(){
   const end=new THREE.Vector3(x,target?damage.height(target)*.8:2,z),from=intro.played?end.clone().add(new THREE.Vector3(-75,65,-100)):npc.g.position.clone().add(new THREE.Vector3(-8,45,-12));g.position.copy(from);g.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),end.clone().sub(from).normalize());scene.add(g);
   projectiles.push({kind:'missile',g,x,z,s,from,end,target,age:0,life:2.4,trail:0});return {position:()=>g.position.clone()};
  }
- function disposeProjectile(p){scene.remove(p.g);p.g.traverse(o=>{if(o.userData.ownGeometry)o.geometry.dispose();if(o.userData.ownMaterial)o.material.dispose();});}
+ function disposeProjectile(p){p.voice?.stop();scene.remove(p.g);p.g.traverse(o=>{if(o.userData.ownGeometry)o.geometry.dispose();if(o.userData.ownMaterial)o.material.dispose();});}
  const jetMat=mat('#a5adb0',.4,.65), glassMat=mat('#1e4d63',.22,.7);
  function wing(g,points,material){const sh=new THREE.Shape();sh.moveTo(...points[0]);for(const p of points.slice(1))sh.lineTo(...p);sh.closePath();const geo=new THREE.ExtrudeGeometry(sh,{depth:.17,bevelEnabled:false});const m=new THREE.Mesh(geo,material);m.rotation.x=Math.PI/2;g.add(m);m.userData.ownGeometry=true;return m;}
  function flying(kind,x,z,power,target){const g=new THREE.Group();let rotor=null;
@@ -259,14 +260,14 @@ function start(){
  $('time').oninput=e=>lighting(Number(e.target.value));lighting(.26);
  $('slow').onclick=()=>{slow=!slow;$('slow').setAttribute('aria-pressed',slow);toast(slow?'시간을 4배 느리게 재생해요':'기본 속도로 돌아왔어요');};
  $('auto').onclick=()=>{controls.autoRotate=!controls.autoRotate;$('auto').setAttribute('aria-pressed',controls.autoRotate);};
- $('sound').onclick=()=>{soundOn=!soundOn;$('sound').setAttribute('aria-pressed',soundOn);$('sound').textContent=soundOn?'소리 켜짐':'소리 꺼짐';if(!soundOn)for(const a of aircraft){a.voice?.stop();a.voice=null;}if(soundOn){audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume();toast('효과음을 켰어요');}};
- function cinema(yes){document.body.classList.toggle('cinema',yes);$('returnUI').hidden=!yes;}
+ $('sound').onclick=()=>{soundOn=!soundOn;$('sound').setAttribute('aria-pressed',soundOn);$('sound').textContent=soundOn?'소리 켜짐':'소리 꺼짐';if(!soundOn)for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}if(soundOn){audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume();toast('효과음을 켰어요');}};
+ function cinema(yes){document.body.classList.toggle('cinema',yes);$('returnUI').hidden=!yes;if(characterPlay.active)characterPlay.resize();}
  $('clean').onclick=()=>cinema(true);$('returnUI').onclick=()=>cinema(false);
  const views={orbit:[[focus.x+openingOffset.x,focus.y+openingOffset.y,focus.z+openingOffset.z],[focus.x,focus.y,focus.z]],street:[[210,9,10],[-150,24,0]],aerial:[[0,340,65],[0,0,0]]};
  for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{const v=views[b.dataset.view];cameraTween={from:camera.position.clone(),to:new THREE.Vector3(...v[0]),targetFrom:controls.target.clone(),targetTo:new THREE.Vector3(...v[1]),t:0};for(const o of document.querySelectorAll('[data-view]'))o.setAttribute('aria-pressed',o===b);};
  $('quality').onclick=()=>{quality=!quality;renderer.setPixelRatio(quality?Math.min(devicePixelRatio,mobile?1.25:1.6):1);sun.castShadow=quality;renderer.shadowMap.needsUpdate=true;bloom.enabled=quality;$('quality').textContent=quality?'화질 · 높음':'화질 · 가볍게';$('qualityLabel').textContent=quality?'HIGH':'LITE';resize();};
  $('capture').onclick=()=>{composer.render();const link=document.createElement('a');link.download='CITYFRAME-'+Date.now()+'.png';link.href=renderer.domElement.toDataURL('image/png');link.click();toast('현재 장면을 PNG로 저장했어요');};
- document.addEventListener('keydown',e=>{if(!$('welcome').hidden)return;if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(intro.active){if(e.key==='Escape')intro.finish();return;}if(characterPlay.active){characterPlay.key(e);return;}if(e.code==='Space'){e.preventDefault();trigger();}if(e.key.toLowerCase()==='r')reset();if(e.key==='Escape')cinema(false);if(/[1-5]/.test(e.key)&&e.key.length===1)selectEffect(Object.keys(descriptions)[Number(e.key)-1]);});
+ document.addEventListener('keydown',e=>{if(!$('welcome').hidden)return;if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(intro.active){if(e.key==='Escape')intro.finish();return;}if(e.key==='Escape'&&document.body.classList.contains('cinema')){cinema(false);return;}if(characterPlay.active){characterPlay.key(e);return;}if(e.code==='Space'){e.preventDefault();trigger();}if(e.key.toLowerCase()==='r')reset();if(e.key==='Escape')cinema(false);if(/[1-5]/.test(e.key)&&e.key.length===1)selectEffect(Object.keys(descriptions)[Number(e.key)-1]);});
  function resize(){if(characterPlay.active)characterPlay.resize();camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);for(const p of [smoke,fire])p.material.uniforms.px.value=innerHeight*renderer.getPixelRatio()*.9;}
  addEventListener('resize',resize);let last=performance.now(),frame=0,shakeOffset=new THREE.Vector3();
  document.addEventListener('visibilitychange',()=>{last=performance.now();if(document.hidden&&audio?.state==='running')audio.suspend();else if(!document.hidden&&soundOn)audio?.resume();});
@@ -276,7 +277,7 @@ function start(){
   if(cameraTween){const c=cameraTween;c.t=Math.min(c.t+realDt,1);const p=c.t*c.t*(3-2*c.t);camera.position.lerpVectors(c.from,c.to,p);controls.target.lerpVectors(c.targetFrom,c.targetTo,p);if(c.t===1)cameraTween=null;}if(!intro.active)controls.update(realDt);
   for(let i=events.length-1;i>=0;i--)if(time>=events[i].at){const e=events.splice(i,1)[0];e.fn();}
   animateNPC(dt);damage.update(dt);disasters.update(dt);updateSwept(dt);updateFragments(dt);for(let i=fireballs.length-1;i>=0;i--){const f=fireballs[i];f.age+=dt;const t=f.age/f.life;f.mesh.scale.setScalar((2+Math.sin(Math.min(t*1.8,1)*Math.PI*.5)*5)*f.s);f.mesh.position.y=3+t*7*f.s;f.mesh.material.uniforms.age.value=f.age;f.mesh.material.uniforms.fade.value=Math.max(0,1-t*t);if(t>=1){scene.remove(f.mesh);f.mesh.material.dispose();fireballs.splice(i,1);}}
-  for(let i=projectiles.length-1;i>=0;i--){const p=projectiles[i];p.age+=dt;const t=clamp(p.age/p.life,0,1);
+  for(let i=projectiles.length-1;i>=0;i--){const p=projectiles[i];p.age+=dt;const t=clamp(p.age/p.life,0,1);if(soundOn){try{audio??=new (window.AudioContext||window.webkitAudioContext)();p.voice??=createProjectileVoice(audio,p.kind==='missile'?'missile':'nuclear');p.voice.update(p.age,p.life);}catch{}}
    if(p.kind==='missile'){
     p.g.position.lerpVectors(p.from,p.end,t*t);p.trail+=dt;if(p.trail>.045){p.trail=0;emit(p.g.position.x,p.g.position.y,p.g.position.z,2,1.6,'smoke',.2,.45);}
     if(t>=1){disposeProjectile(p);projectiles.splice(i,1);boom(p.x,p.z,p.s*.5);damage.hit(p.target,'missile',p.s,p.x,p.z);}
@@ -295,7 +296,7 @@ function start(){
    $('viewport').dataset.damageHits=String(buildings.reduce((n,b)=>n+(b.damage?.hits||0),0));
    $('viewport').dataset.selectedHeight=chosen?damage.height(chosen).toFixed(2):'';
    $('viewport').dataset.selectedRemaining=chosen?.damage?.remaining.toFixed(3)||'1';
-   $('viewport').dataset.aircraftVoices=String(aircraft.filter(a=>a.voice).length);
+   $('viewport').dataset.aircraftVoices=String(aircraft.filter(a=>a.voice).length);$('viewport').dataset.projectileVoices=String(projectiles.filter(p=>p.voice).length);
    $('viewport').dataset.storm=String(disasters.active);$('viewport').dataset.lightning=String(disasters.lightningCount);
    $('viewport').dataset.swept=String(disasters.sweptCount);$('viewport').dataset.waveCrest=String(disasters.crest??'');
    $('viewport').dataset.sweeping=String(swept.length);}

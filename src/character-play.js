@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {stepGrip,stepLimb,stepFlex,stepFlight} from './character-physics.js';
+import {fitCharacterCamera} from './character-framing.js';
 
 // A self-contained slapstick stage. City state is parked and restored on exit.
 export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soundEnabled}) {
@@ -120,13 +121,8 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   $('viewport').dataset.characterTool=tool;
  }
  function resize(){
-  camera.aspect=innerWidth/innerHeight;
-  const top=Math.max(112,document.querySelector('header').getBoundingClientRect().bottom+38);
-  const bottom=Math.max(top+120,document.querySelector('.bottom').getBoundingClientRect().top-18);
-  const available=Math.max(120,bottom-top), center=(top+bottom)/2;
-  const distance=Math.max(17,5.8/Math.tan(THREE.MathUtils.degToRad(18))*innerHeight/available,5.5/(camera.aspect*Math.tan(THREE.MathUtils.degToRad(18))));
-  baseDistance=distance;viewHeight=4.5;viewX=0;camera.position.set(0,4.5,distance);camera.lookAt(0,4.5,0);
-  camera.setViewOffset(innerWidth,innerHeight,0,innerHeight/2-center,innerWidth,innerHeight);camera.updateProjectionMatrix();
+  const frame=fitCharacterCamera(camera,document,innerWidth,innerHeight);
+  baseDistance=frame.distance;viewHeight=4.5;viewX=0;
  }
  function releasePointer(id){if(id!==undefined&&canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}
  function stopPointer(){const dragId=drag?.id;if(drag){loose=true;recoilV=drag.omega;$('viewport').dataset.releaseSpeed=velocity.length().toFixed(2);$('viewport').dataset.releaseSpin=recoilV.toFixed(2);}drag=null;plane.constant=0;gripMark.visible=false;releasePointer(dragId);canvas.style.cursor=tool==='grab'?'grab':'crosshair';}

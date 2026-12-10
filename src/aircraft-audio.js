@@ -1,5 +1,7 @@
-// Procedural, looped engine sounds with a pass-by envelope and rotor modulation.
+import {createJetVoice} from './flight-audio.js';
+// The helicopter keeps its existing low rotor modulation.
 export function createAircraftVoice(context,kind){
+ if(kind==='jet')return createJetVoice(context);
  const output=context.createGain();output.gain.value=0;output.connect(context.destination);
  const nodes=[output],sources=[],isJet=kind==='jet',seconds=2;
  const buffer=context.createBuffer(1,context.sampleRate*seconds,context.sampleRate),data=buffer.getChannelData(0);
