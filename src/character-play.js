@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import {stepGrip} from './character-physics.js';
+import {stepGrip,stepLimb,stepFlex,stepFlight} from './character-physics.js';
 
 // A self-contained slapstick stage. City state is parked and restored on exit.
 export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soundEnabled}) {
  const $=id=>document.getElementById(id), clamp=THREE.MathUtils.clamp;
  const scene=new THREE.Scene();scene.background=new THREE.Color('#101a22');
  scene.fog=new THREE.Fog('#101a22',45,110);
- const camera=new THREE.PerspectiveCamera(36,innerWidth/innerHeight,.1,150);
+ const camera=new THREE.PerspectiveCamera(36,innerWidth/innerHeight,.1,500);
  scene.add(new THREE.HemisphereLight('#e2efff','#5e443a',2.8));
  const key=new THREE.DirectionalLight('#ffe0c2',4);key.position.set(-5,12,9);scene.add(key);
  const rim=new THREE.DirectionalLight('#78bedb',3);rim.position.set(6,9,-7);scene.add(rim);
@@ -24,6 +24,17 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  npc.g.add(headRig);
  const neck=new THREE.Mesh(new THREE.CylinderGeometry(.52,.6,1,16),material('#e1b493'));neck.position.y=5.7;neck.visible=false;npc.g.add(neck);
  let neckStretch=0;
+ const limbRigs=[...arms,...legs].map((root,index)=>{
+  const upper=root.children[0],tip=root.children[1],isArm=index<2;
+  const joint=new THREE.Group();joint.position.y=isArm?-.85:-1.05;root.add(joint);
+  const lower=new THREE.Mesh(upper.geometry,upper.material);lower.scale.set(isArm?.65:.85,isArm?1.1:1.15,isArm?.75:.85);lower.position.y=isArm?-.55:-.575;joint.add(lower);joint.visible=false;
+  return {root,upper,tip,joint,isArm,index,original:{position:upper.position.clone(),scale:upper.scale.clone(),tipPosition:tip.position.clone()},angle:0,omega:0,bend:0,bendV:0};
+ });
+ function articulate(enabled){for(const rig of limbRigs){
+  rig.joint.visible=enabled;rig.joint.rotation.set(0,0,0);
+  if(enabled){rig.upper.scale.y=1.15;rig.upper.position.y=rig.isArm?-.325:-.475;rig.joint.add(rig.tip);rig.tip.position.set(0,rig.isArm?-1.15:-1.2,rig.isArm?0:.3);}
+  else{rig.upper.position.copy(rig.original.position);rig.upper.scale.copy(rig.original.scale);rig.root.add(rig.tip);rig.tip.position.copy(rig.original.tipPosition);}
+ }}
 
  const support=new THREE.Group();scene.add(support);support.visible=false;
  const meshBox=(parent,w,h,d,x,y,z,mat)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);parent.add(m);return m;};
@@ -68,7 +79,9 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  let active=false,tool='punch',parked=null,anchored=false,drag=null,wet=0,t=0;
  let recoil=0,recoilV=0,gloveAge=2,bubbleTime=0,combo=0,lastPunch=-9;
  let bucketAge=3,slapAge=2,shotAge=2,impactAge=2,reactTime=0,waterClock=0;
- let baseDistance=30,viewHeight=4.5;
+ let baseDistance=30,viewHeight=4.5,viewX=0;
+ let loose=false,flopEnergy=0,headTilt=0,headTiltV=0;
+ const centerOfMass=new THREE.Vector3(0,4.1,0),limbAcceleration=new THREE.Vector3(),lastVelocity=new THREE.Vector3();
  const bucketTarget=new THREE.Vector3(),shotTarget=new THREE.Vector3(),palmHit=new THREE.Vector3();
  let audio=null;const velocity=new THREE.Vector3(),gloveHit=new THREE.Vector3(),gloveStart=new THREE.Vector3();
  let baseColor=suit.color.clone();
@@ -112,19 +125,22 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   const bottom=Math.max(top+120,document.querySelector('.bottom').getBoundingClientRect().top-18);
   const available=Math.max(120,bottom-top), center=(top+bottom)/2;
   const distance=Math.max(17,5.8/Math.tan(THREE.MathUtils.degToRad(18))*innerHeight/available,5.5/(camera.aspect*Math.tan(THREE.MathUtils.degToRad(18))));
-  baseDistance=distance;viewHeight=4.5;camera.position.set(0,4.5,distance);camera.lookAt(0,4.5,0);
+  baseDistance=distance;viewHeight=4.5;viewX=0;camera.position.set(0,4.5,distance);camera.lookAt(0,4.5,0);
   camera.setViewOffset(innerWidth,innerHeight,0,innerHeight/2-center,innerWidth,innerHeight);camera.updateProjectionMatrix();
  }
  function releasePointer(id){if(id!==undefined&&canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}
- function stopPointer(){const dragId=drag?.id;drag=null;gripMark.visible=false;releasePointer(dragId);canvas.style.cursor=tool==='grab'?'grab':'crosshair';}
+ function stopPointer(){const dragId=drag?.id;if(drag){loose=true;recoilV=drag.omega;$('viewport').dataset.releaseSpeed=velocity.length().toFixed(2);$('viewport').dataset.releaseSpin=recoilV.toFixed(2);}drag=null;plane.constant=0;gripMark.visible=false;releasePointer(dragId);canvas.style.cursor=tool==='grab'?'grab':'crosshair';}
  function reset(){
   stopPointer();npc.g.position.set(0,.04,0);npc.g.rotation.set(0,0,0);npc.g.scale.setScalar(1);
-  arms.forEach(a=>a.rotation.set(0,0,0));legs.forEach(l=>{l.rotation.set(0,0,0);l.visible=true;});mouth.scale.y=.25;neckStretch=0;headRig.position.y=0;headRig.rotation.set(0,0,0);neck.visible=true;neck.scale.y=1;
+  articulate(true);loose=false;flopEnergy=headTilt=headTiltV=0;lastVelocity.set(0,0,0);limbAcceleration.set(0,0,0);
+  for(const rig of limbRigs){rig.angle=rig.omega=rig.bend=rig.bendV=0;rig.root.rotation.set(0,0,0);rig.root.visible=true;}
+  mouth.scale.y=.25;neckStretch=0;headRig.position.set(0,0,0);headRig.rotation.set(0,0,0);neck.visible=true;neck.scale.y=1;
   velocity.set(0,0,0);recoil=recoilV=0;wet=0;suit.color.copy(baseColor);support.visible=anchored=false;
   particles.length=0;particleMesh.count=0;glove.visible=false;gloveAge=2;impact.material.opacity=0;combo=0;
   bucketAge=3;slapAge=shotAge=impactAge=2;reactTime=0;bucket.visible=palm.visible=blaster.visible=tracer.visible=false;
   bubbleTime=0;$('characterBubble').classList.remove('show');$('characterCount').textContent='00';
   $('holdLabel').textContent='의자에 묶기';$('holdState').textContent='';$('viewport').dataset.characterActions='0';$('viewport').dataset.characterAnchored='false';
+  if(active)resize();
  }
  function enter(){
   if(active)return;
@@ -141,7 +157,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   if(!active)return;stopPointer();active=false;
   parked.parent.add(npc.g);npc.g.position.copy(parked.position);npc.g.rotation.copy(parked.rotation);npc.g.scale.copy(parked.scale);npc.g.visible=parked.visible;
   [...arms,...legs].forEach((o,i)=>{o.rotation.copy(parked.limbs[i]);o.visible=true;});mouth.scale.y=parked.mouth;suit.color.copy(baseColor);
-  headRig.position.y=0;headRig.rotation.set(0,0,0);neck.visible=false;
+  articulate(false);headRig.position.set(0,0,0);headRig.rotation.set(0,0,0);neck.visible=false;
   for(const [part,visible] of hiddenParts)part.visible=visible;
   // Name sprites may have been replaced by the settings panel while on stage.
   for(const p of npc.g.children)if(p.isSprite&&!hiddenParts.some(([part])=>part===p))p.visible=p.position.y<20;
@@ -173,7 +189,8 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   impactAt(gloveHit);say(['으악! 아파요!','아야! 잠깐만요!','살려주세요 ㅜㅜ','악! 그만 때려요!'][combo%4]);sound('punch');
  }
  function toggleHold(){
-  anchored=!anchored;support.visible=anchored;stopPointer();velocity.set(0,0,0);recoil=recoilV=0;npc.g.position.set(0,.04,0);npc.g.rotation.set(0,0,0);
+  anchored=!anchored;support.visible=anchored;stopPointer();loose=false;flopEnergy=0;velocity.set(0,0,0);recoil=recoilV=0;npc.g.position.set(0,.04,0);npc.g.rotation.set(0,0,0);
+  for(const rig of limbRigs){rig.angle=rig.omega=rig.bend=rig.bendV=0;rig.joint.rotation.z=0;rig.root.rotation.set(0,0,0);}
   legs.forEach(l=>l.visible=!anchored);$('holdLabel').textContent=anchored?'풀어주기':'의자에 묶기';$('holdState').textContent=anchored?'묶임':'';
   $('viewport').dataset.characterAnchored=String(anchored);say(anchored?'풀어주세요 ㅜㅜ':'휴… 풀렸다…');sound('hold');
  }
@@ -203,9 +220,10 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   if(tool==='shoot'){shoot(point);releasePointer(e.pointerId);}
   if(tool==='grab'){
    if(anchored){say('묶여서 못 움직여요 ㅜㅜ');releasePointer(e.pointerId);return;}
-   const part=grabPart(hit.object);const p=planePoint(e);if(!p){releasePointer(e.pointerId);return;}
-   drag={id:e.pointerId,part,local:part.object.worldToLocal(point.clone()),anchor:point.clone(),target:point.clone(),offset:point.clone().sub(p),v:new THREE.Vector3(),previous:npc.g.position.clone(),angle:recoil,omega:part.kind==='leg'?.8:0};
-   velocity.set(0,0,0);canvas.style.cursor='grabbing';gripMark.visible=true;
+   const part=grabPart(hit.object);plane.constant=-point.z;const p=planePoint(e);if(!p){releasePointer(e.pointerId);return;}
+   drag={id:e.pointerId,part,surface:hit.object,local:hit.object.worldToLocal(point.clone()),anchor:point.clone(),target:point.clone(),offset:point.clone().sub(p),v:new THREE.Vector3(),angle:recoil,omega:recoilV+(part.kind==='leg'?.8:0),pivot:new THREE.Vector3(),nextReaction:t+2};
+   for(const rig of limbRigs){rig.angle=recoil+rig.root.rotation.z;rig.omega=recoilV;rig.bend=rig.joint.rotation.z;}
+   loose=true;lastVelocity.copy(velocity);canvas.style.cursor='grabbing';gripMark.visible=true;
    $('viewport').dataset.grabPart=part.kind;
    say({arm:'팔 놔주세요 ㅜㅜ',leg:'으악, 거꾸로! 살려줘요!',head:'아아! 머리 놔주세요!',body:'놓아주세요 ㅜㅜ'}[part.kind]);
   }
@@ -213,7 +231,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  });
  canvas.addEventListener('pointermove',e=>{
   if(!active||!drag||e.pointerId!==drag.id)return;e.preventDefault();const p=planePoint(e);if(!p)return;
-  drag.target.copy(p.add(drag.offset));drag.target.x=clamp(drag.target.x,-5,5);drag.target.y=clamp(drag.target.y,.4,11.5);
+  drag.target.copy(p.add(drag.offset));drag.target.x=clamp(drag.target.x,-12,12);drag.target.y=clamp(drag.target.y,.3,15);
  });
  const finish=e=>{if(drag?.id===e.pointerId)stopPointer();};
  canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);canvas.addEventListener('lostpointercapture',finish);
@@ -221,22 +239,54 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
 
  function update(dt){
   t+=dt;dt=Math.min(dt,.035);
-  neckStretch=THREE.MathUtils.lerp(neckStretch,drag?.part.kind==='head'?.7:0,1-Math.exp(-dt*8));headRig.position.y=neckStretch;neck.scale.y=1+neckStretch;neck.position.y=5.7+neckStretch*.5;
+  npc.g.updateMatrixWorld(true);const previousCenter=npc.g.localToWorld(centerOfMass.clone());
+  neckStretch=THREE.MathUtils.lerp(neckStretch,drag?.part.kind==='head'?.7+flopEnergy*.3:0,1-Math.exp(-dt*8));neck.scale.y=1+neckStretch;neck.position.y=5.7+neckStretch*.5;
+  let gripAcceleration=new THREE.Vector3();
   if(drag){
-   const previous=drag.anchor.clone();drag.anchor.lerp(drag.target,1-Math.exp(-dt*22));
-   const nextV=drag.anchor.clone().sub(previous).divideScalar(Math.max(.001,dt)).clampLength(0,25);
-   const accel=nextV.clone().sub(drag.v).divideScalar(Math.max(.001,dt)).clampLength(0,80);drag.v.copy(nextV);
-   // The held limb remains connected at the shoulder/hip. Free limbs hang downward.
-   for(const arm of arms){arm.rotation.x=0;const target=arm===drag.part.object?(arm===arms[0]?-2.7:2.7):-drag.angle;arm.rotation.z+=Math.atan2(Math.sin(target-arm.rotation.z),Math.cos(target-arm.rotation.z))*Math.min(1,dt*8);}
-   for(const leg of legs){leg.rotation.x=0;if(leg!==drag.part.object)leg.rotation.z=-drag.angle*.45;}
-   npc.g.updateMatrixWorld(true);
-   const pivot=npc.g.worldToLocal(drag.part.object.localToWorld(drag.local.clone()));
-   const physical=stepGrip(drag.angle,drag.omega,pivot,accel,dt);drag.angle=physical.angle;drag.omega=physical.omega;
+   const nextV=drag.target.clone().sub(drag.anchor).divideScalar(Math.max(.001,dt)).clampLength(0,55);
+   gripAcceleration.copy(nextV).sub(drag.v).divideScalar(Math.max(.001,dt)).clampLength(0,220);
+   drag.v.lerp(nextV,1-Math.exp(-dt*35));drag.anchor.copy(drag.target);
+   limbAcceleration.copy(gripAcceleration).multiplyScalar(.75);flopEnergy=Math.min(1.5,flopEnergy+gripAcceleration.length()*dt*.035);
+   if(t>drag.nextReaction&&flopEnergy>.35){say(['으아악! 어지러워요!','그만 흔들어요 ㅜㅜ','살려주세요 ㅜㅜ'][Math.floor(t)%3]);drag.nextReaction=t+2.4;}
+  }else if(loose){
+   limbAcceleration.copy(velocity).sub(lastVelocity).divideScalar(Math.max(.001,dt)).clampLength(0,140);
+  }
+  flopEnergy*=Math.exp(-dt*1.6);
+  if(drag||loose){
+   // Shoulders/hips and elbows/knees respond separately, so the silhouette folds and lags.
+   for(const rig of limbRigs){
+    if(rig.root===drag?.part.object){
+     const target=recoil+(rig.isArm?(rig.index===0?-2.7:2.7):0);
+     const held=stepFlex(rig.angle,rig.omega,target,dt,18,1.8);rig.angle=held.angle;rig.omega=held.omega;
+    }else{
+     const a={x:limbAcceleration.x+(rig.index%2?1:-1)*recoilV*Math.abs(recoilV)*.12,y:limbAcceleration.y};
+     const limb=stepLimb(rig.angle,rig.omega,a,rig.isArm?2.2:2.4,dt);rig.angle=limb.angle;rig.omega=limb.omega;
+    }
+    const side=rig.index%2?1:-1;
+    const targetBend=clamp(-(rig.omega-recoilV)*.12+limbAcceleration.x*(rig.isArm?.007:.004)+side*flopEnergy*.3,-1.5,1.5);
+    const flex=stepFlex(rig.bend,rig.bendV,targetBend,dt,rig.isArm?22:30,rig.isArm?1.8:2.4);
+    rig.bend=clamp(flex.angle,-1.65,1.65);rig.bendV=flex.omega;rig.joint.rotation.z=rig.bend;
+    rig.root.rotation.set(0,0,rig.angle-recoil);
+   }
+   const head=stepFlex(headTilt,headTiltV,clamp(-limbAcceleration.x*.003-recoilV*.035,-.32,.32),dt,26,3);
+   headTilt=head.angle;headTiltV=head.omega;
+  }else{headTilt*=Math.exp(-dt*8);for(const rig of limbRigs){rig.joint.rotation.z*=Math.exp(-dt*8);}}
+  headRig.rotation.z=headTilt;headRig.position.set(Math.sin(headTilt)*6.8,neckStretch+(1-Math.cos(headTilt))*6.8,0);
+  if(drag){
+   npc.g.updateMatrixWorld(true);drag.pivot.copy(npc.g.worldToLocal(drag.surface.localToWorld(drag.local.clone())));
+   const physical=stepGrip(drag.angle,drag.omega,drag.pivot,gripAcceleration,dt);drag.angle=physical.angle;drag.omega=physical.omega;
    recoil=drag.angle;recoilV=drag.omega;npc.g.rotation.set(0,0,recoil);
-   const held=pivot.clone().applyEuler(npc.g.rotation);drag.previous.copy(npc.g.position);npc.g.position.copy(drag.anchor).sub(held);
-   velocity.copy(npc.g.position).sub(drag.previous).divideScalar(Math.max(dt,.001)).clampLength(0,18);
-   gripMark.position.copy(drag.anchor);gripMark.position.z+=1;
+   // Keep the exact mesh point under the pointer, even when the elbow/knee bends.
+   npc.g.position.copy(drag.anchor).sub(drag.pivot.clone().applyEuler(npc.g.rotation));
+   npc.g.updateMatrixWorld(true);const center=npc.g.localToWorld(centerOfMass.clone());
+   velocity.copy(center).sub(previousCenter).divideScalar(Math.max(dt,.001)).clampLength(0,40);
+   gripMark.position.copy(drag.anchor);gripMark.position.z+=.15;
    $('viewport').dataset.grabAngle=recoil.toFixed(2);
+   $('viewport').dataset.gripError=drag.surface.localToWorld(drag.local.clone()).distanceTo(drag.anchor).toFixed(5);
+  }else if(loose&&!anchored){
+   const flight=stepFlight({x:previousCenter.x,y:previousCenter.y,vx:velocity.x,vy:velocity.y,angle:recoil,omega:recoilV},dt);
+   velocity.set(flight.vx,flight.vy,0);recoil=flight.angle;recoilV=flight.omega;npc.g.rotation.set(0,0,recoil);
+   npc.g.position.set(flight.x,flight.y,0).sub(centerOfMass.clone().applyEuler(npc.g.rotation));
   }else{
    velocity.x+=(-npc.g.position.x*12-velocity.x*5)*dt;velocity.y-=18*dt;
    if(anchored){velocity.set(0,0,0);npc.g.position.lerp(new THREE.Vector3(0,.04,0),1-Math.exp(-dt*14));}
@@ -245,18 +295,37 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
    npc.g.rotation.set(0,Math.sin(t*.9)*.06,anchored?clamp(recoil,-.09,.09):recoil);
    for(let i=0;i<2;i++){const target=(i?1:-1)*(.08+Math.min(.7,Math.abs(recoil))*.7);arms[i].rotation.z=THREE.MathUtils.lerp(arms[i].rotation.z,anchored?0:target,1-Math.exp(-dt*8));legs[i].rotation.x=Math.sin(t*15+i*Math.PI)*Math.min(.5,Math.max(0,npc.g.position.y)*.3);legs[i].rotation.z*=Math.exp(-dt*6);}
   }
-  // Ground contact is evaluated from the head, feet and hands, including upside-down poses.
+  lastVelocity.copy(velocity);
+  // Head, feet, hands and torso all collide, including folded and upside-down poses.
   npc.g.updateMatrixWorld(true);
-  let lowest=Infinity,highest=8.6;
-  for(const [object,p,radius] of [[headRig,new THREE.Vector3(0,6.8,0),1.6],...legs.map(l=>[l,new THREE.Vector3(0,-2.4,0),.2]),...arms.map(a=>[a,new THREE.Vector3(0,-2,0),.4])]){
-   if(!object.visible)continue;const y=object.localToWorld(p).y;lowest=Math.min(lowest,y-radius);highest=Math.max(highest,y+radius);
+  let lowest=Infinity,highest=8.6,minX=Infinity,maxX=-Infinity;const contact=new THREE.Vector3();
+  const contacts=[[headRig,new THREE.Vector3(0,6.8,0),1.6],...limbRigs.filter(r=>r.root.visible).map(r=>[r.tip,new THREE.Vector3(),r.isArm?.4:.4]),[npc.g,new THREE.Vector3(-1.25,3,0),.3],[npc.g,new THREE.Vector3(1.25,3,0),.3],[npc.g,new THREE.Vector3(0,5.1,0),.3]];
+  for(const [object,p,radius] of contacts){
+   if(!object.visible)continue;const world=object.localToWorld(p);if(world.y-radius<lowest){lowest=world.y-radius;contact.copy(world);contact.y-=radius;}highest=Math.max(highest,world.y+radius);minX=Math.min(minX,world.x-radius);maxX=Math.max(maxX,world.x+radius);
   }
-  if(!anchored&&lowest<.02){const lift=.02-lowest;npc.g.position.y+=lift;velocity.y=Math.abs(velocity.y)>.7?Math.abs(velocity.y)*.25:0;recoilV*=.95;if(drag){drag.anchor.y+=lift;drag.omega*=.92;gripMark.position.copy(drag.anchor);gripMark.position.z+=1;}}
-  npc.g.position.x=clamp(npc.g.position.x,-7,7);
+  if(!anchored&&lowest<.02){
+   const lift=.02-lowest;
+   if(drag){
+    const lever=contact.x-drag.anchor.x,correction=clamp(lift/(Math.abs(lever)>.3?lever:(lever<0?-.3:.3)),-.2,.2);
+    drag.angle+=correction;drag.omega+=correction*2;recoil=drag.angle;recoilV=drag.omega;npc.g.rotation.z=recoil;
+    npc.g.position.copy(drag.anchor).sub(drag.pivot.clone().applyEuler(npc.g.rotation));
+   }else if(loose){
+    npc.g.position.y+=lift;const center=npc.g.localToWorld(centerOfMass.clone()),rx=contact.x-center.x,ry=contact.y-center.y,inertia=9;
+    const normalSpeed=velocity.y+recoilV*rx;
+    if(normalSpeed<0){const impulse=-normalSpeed*1.25/(1+rx*rx/inertia);velocity.y+=impulse;recoilV+=rx*impulse/inertia;
+     const tangent=clamp(-(velocity.x-recoilV*ry)/(1+ry*ry/inertia),-impulse*.6,impulse*.6);velocity.x+=tangent;recoilV-=ry*tangent/inertia;}
+    velocity.multiplyScalar(Math.exp(-dt*2.5));recoilV*=Math.exp(-dt*2);for(const rig of limbRigs)rig.omega*=Math.exp(-dt*2);
+   }else{npc.g.position.y+=lift;velocity.y=Math.abs(velocity.y)>.7?Math.abs(velocity.y)*.25:0;recoilV*=.95;}
+  }
+  if(!drag&&Math.abs(npc.g.position.x)>12){npc.g.position.x=clamp(npc.g.position.x,-12,12);velocity.x*=-.4;}
   if(bucketAge<2)highest=Math.max(highest,bucketTarget.y+11.4);
-  const framing=Math.max(1,(highest+1)/10),speed=framing*baseDistance>camera.position.z?22:4;
-  camera.position.z=THREE.MathUtils.lerp(camera.position.z,baseDistance*framing,1-Math.exp(-dt*speed));
-  viewHeight=THREE.MathUtils.lerp(viewHeight,Math.max(4.5,highest*.5),1-Math.exp(-dt*speed));camera.position.y=viewHeight;camera.lookAt(0,viewHeight,0);camera.updateMatrixWorld(true);
+  const extent=Math.max(5.5,(maxX-minX)*.6);
+  const framing=Math.max(1,(highest+1)/10,extent/5.5),speed=framing*baseDistance>camera.position.z?22:4;
+  // Freeze framing during a grab: camera motion must not move the held point off the finger.
+  if(!drag){camera.position.z=THREE.MathUtils.lerp(camera.position.z,baseDistance*framing,1-Math.exp(-dt*speed));viewHeight=THREE.MathUtils.lerp(viewHeight,Math.max(4.5,highest*.5),1-Math.exp(-dt*speed));viewX=THREE.MathUtils.lerp(viewX,loose?(minX+maxX)*.5:0,1-Math.exp(-dt*7));camera.position.set(viewX,viewHeight,camera.position.z);camera.lookAt(viewX,viewHeight,0);camera.updateMatrixWorld(true);}
+  $('viewport').dataset.ragdoll=String(loose);$('viewport').dataset.bodySpin=recoilV.toFixed(2);
+  $('viewport').dataset.bodyPosition=[npc.g.position.x,npc.g.position.y,npc.g.position.z].map(n=>n.toFixed(2)).join(',');
+  $('viewport').dataset.stageCamera=[camera.position.y,camera.position.z,highest,extent].map(n=>n.toFixed(2)).join(',');
   reactTime=Math.max(0,reactTime-dt);mouth.scale.y=drag||reactTime>0?1.4:.25;
   headRig.rotation.y=slapAge<.7?Math.sin(slapAge*12)*.6*Math.exp(-slapAge*3):0;
   shadow.position.x=npc.g.position.x;shadow.scale.setScalar(clamp(1-npc.g.position.y*.06,.3,1.2));shadow.scale.y*=.65;
