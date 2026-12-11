@@ -45,10 +45,15 @@ test('embedded actors isolate actions, held effects, chair state and transformed
  assert.equal(a.play.hit(e),null);assert.ok(b.play.hit(e));assert.ok(Math.abs(b.play.hit(e).point.x)<1.6);
  b.play.pointerDown(e);assert.equal(b.doc.getElementById('viewport').dataset.characterActions,'1');assert.equal(a.doc.getElementById('viewport').dataset.characterActions,'0');
  for(const x of actors)x.play.perform({restart:true});assert.equal(b.doc.getElementById('viewport').dataset.characterActions,'2');assert.equal(a.doc.getElementById('viewport').dataset.characterActions,'1');
+ for(let i=0;i<5;i++)a.play.perform({restart:true});
+ assert.equal(a.doc.getElementById('viewport').dataset.characterBruises,'6');assert.equal(b.doc.getElementById('viewport').dataset.characterBruises,'2');
+ assert.equal(a.doc.getElementById('viewport').dataset.characterArmInjuries,'1,0');assert.equal(b.doc.getElementById('viewport').dataset.characterArmInjuries,'0,0');
+ for(let i=0;i<90;i++){a.play.update(1/60);b.play.update(1/60);}
+ assert.ok(a.toy.arms[0].children.find(o=>o.isGroup).rotation.z>1);assert.ok(Math.abs(b.toy.arms[0].children.find(o=>o.isGroup).rotation.z)<.01);
  a.play.select('hold');a.play.perform();assert.equal(a.play.anchored,true);assert.equal(b.play.anchored,false);
  a.play.select('electric');a.play.perform();a.play.update(.016);b.play.update(.016);
  assert.equal(a.doc.getElementById('viewport').dataset.characterElectric,'true');assert.equal(b.doc.getElementById('viewport').dataset.characterElectric,'false');
  a.play.stop();assert.equal(a.doc.getElementById('viewport').dataset.characterElectric,'false');
- for(const x of actors){x.play.reset();assert.equal(x.play.anchored,false);assert.equal(x.doc.getElementById('viewport').dataset.characterActions,'0');x.play.dispose();x.toy.face.dispose();}
+ for(const x of actors){x.play.reset();assert.equal(x.play.anchored,false);assert.equal(x.doc.getElementById('viewport').dataset.characterActions,'0');assert.equal(x.doc.getElementById('viewport').dataset.characterBruises,'0');assert.equal(x.doc.getElementById('viewport').dataset.characterArmInjuries,'0,0');x.play.dispose();x.toy.face.dispose();}
  assert.equal(world.children.length,0);
 });

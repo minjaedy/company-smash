@@ -42,3 +42,5 @@
 
 .character-tools button[data-character-tool=electric] svg{stroke:#8cdefb}.character-tools button[data-character-tool=electric].active{border-color:#8cdefb80;background:linear-gradient(130deg,#25648180,#1d303d);box-shadow:inset 0 1px #c5f0ff55,0 0 16px #75cfff0d}
 @media(max-height:520px) and (min-width:651px){.character-tools button{padding:8px 4px;gap:4px}.character-tools svg{width:22px;height:22px}.character-tools b{font-size:10px}}
+
+.character-condition{display:table;margin-top:12px;padding:5px 9px;border:1px solid #c2abda40;border-radius:7px;background:#45334e88;color:#e6d1ef;font-size:11px;font-weight:500;letter-spacing:0}
