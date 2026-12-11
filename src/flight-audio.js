@@ -44,12 +44,12 @@ function voiceGraph(context){
 export function createJetVoice(context){
  const v=voiceGraph(context),air=v.noise(.95,2000),whine=v.oscillator('triangle',700,.12),harmonic=v.oscillator('sine',1400,.035),body=v.oscillator('triangle',125,.065);
  v.start();
- return {update(age,life){if(v.stopped)return;const s=jetSoundState(age,life);v.mix(s);v.automate(air.frequency,s.air,.08);v.automate(whine.frequency,s.pitch);v.automate(harmonic.frequency,s.pitch*2.015);v.automate(body.frequency,90+s.pitch*.08,.08);},stop:v.stop};
+ return {update(age,life,level=1){if(v.stopped)return;const s=jetSoundState(age,life);v.mix({...s,gain:s.gain*clamp(level)});v.automate(air.frequency,s.air,.08);v.automate(whine.frequency,s.pitch);v.automate(harmonic.frequency,s.pitch*2.015);v.automate(body.frequency,90+s.pitch*.08,.08);},stop:v.stop};
 }
 
 export function createProjectileVoice(context,kind){
  const v=voiceGraph(context),missile=kind==='missile',air=v.noise(missile?.7:.32,1400),whistle=v.oscillator('sine',400,missile?.14:.19),overtone=v.oscillator('sine',800,missile?.035:.045);
  const thrust=missile?v.oscillator('triangle',180,.08):null;
  v.start();
- return {update(age,life){if(v.stopped)return;const s=projectileSoundState(age,life,kind);v.mix(s);v.automate(air.frequency,s.air,.08);v.automate(whistle.frequency,s.pitch*(1+.012*Math.sin(age*38)));v.automate(overtone.frequency,s.pitch*(missile?1.99:1.48));if(thrust)v.automate(thrust.frequency,180+s.pitch*.16);},stop:v.stop};
+ return {update(age,life,level=1){if(v.stopped)return;const s=projectileSoundState(age,life,kind);v.mix({...s,gain:s.gain*clamp(level)});v.automate(air.frequency,s.air,.08);v.automate(whistle.frequency,s.pitch*(1+.012*Math.sin(age*38)));v.automate(overtone.frequency,s.pitch*(missile?1.99:1.48));if(thrust)v.automate(thrust.frequency,180+s.pitch*.16);},stop:v.stop};
 }

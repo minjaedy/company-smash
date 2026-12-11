@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {stepGrip,stepLimb,stepFlex,stepFlight} from './character-physics.js';
 import {fitCharacterCamera} from './character-framing.js';
 import {createFireParticles,createHeldBurn,createSootCoating} from './fire-effects.js';
+import {createElectricEffect,createElectricJitter,createElectricVoice} from './electric-effects.js';
 
 // A self-contained slapstick stage. City state is parked and restored on exit.
 export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soundEnabled}) {
@@ -100,8 +101,20 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   soot.capture(npc.g,seatedLegs);burn.start();wet=0;reactTime=3.2;
   impactAt(new THREE.Vector3(npc.g.position.x,npc.g.position.y+4.5,1.5),'#ffb755');say('앗 뜨거! 뜨거!');sound('fire');
  }
+ const electricity=createElectricEffect(scene,npc.g),electricJitter=createElectricJitter(npc.g,[...arms,...legs],headRig);
+ let electricPointer=null,electricKeyboard=false,electricVoice=null;
+ function syncElectricSound(){
+  if(!electricity.held||!soundEnabled()){electricVoice?.stop();electricVoice=null;return;}
+  if(electricVoice)return;
+  try{audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume();electricVoice=createElectricVoice(audio);}catch{}
+ }
+ function stopElectric(){const id=electricPointer;electricPointer=null;electricKeyboard=false;electricity.stop();electricJitter.reset();syncElectricSound();releasePointer(id);$('viewport').dataset.characterElectric='false';$('viewport').dataset.electricSegments='0';}
+ function electrify(point){
+  if(electricity.held)return;clearBurn();electricity.start();syncElectricSound();
+  impactAt(point||npc.g.localToWorld(new THREE.Vector3(0,4.5,1.5)),'#a3edff');say('찌릿찌릿! 으아악!');
+ }
  const hiddenParts=[];
- const hints={punch:'캐릭터를 톡 눌러 펀치',grab:'손 · 발 · 몸통을 잡아 끌어 보세요',hold:'의자에 앉혀 묶기 · 한 번 더 누르면 풀기',water:'캐릭터를 누르면 양동이로 물을 쏟아요',shoot:'캐릭터를 눌러 발사',slap:'캐릭터를 누르면 뺨을 때려요',fire:'꾹 눌러 화염방사 · 손을 떼면 멈춰요'};
+ const hints={punch:'캐릭터를 톡 눌러 펀치',grab:'손 · 발 · 몸통을 잡아 끌어 보세요',hold:'의자에 앉혀 묶기 · 한 번 더 누르면 풀기',water:'캐릭터를 누르면 양동이로 물을 쏟아요',shoot:'캐릭터를 눌러 발사',slap:'캐릭터를 누르면 뺨을 때려요',fire:'꾹 눌러 화염방사 · 손을 떼면 멈춰요',electric:'꾹 누르면 지지직 · 손을 떼면 멈춰요'};
 
  function sound(kind) {
   if(!soundEnabled())return;
@@ -138,8 +151,8 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   const frame=fitCharacterCamera(camera,document,innerWidth,innerHeight);
   baseDistance=frame.distance;viewHeight=4.5;viewX=0;
  }
- function releasePointer(id){if(id!==undefined&&canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}
- function stopPointer(){stopFire();const dragId=drag?.id;if(drag){loose=true;recoilV=drag.omega;$('viewport').dataset.releaseSpeed=velocity.length().toFixed(2);$('viewport').dataset.releaseSpin=recoilV.toFixed(2);}drag=null;plane.constant=0;gripMark.visible=false;releasePointer(dragId);canvas.style.cursor=tool==='grab'?'grab':'crosshair';}
+ function releasePointer(id){if(id!=null&&canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}
+ function stopPointer(){stopFire();stopElectric();const dragId=drag?.id;if(drag){loose=true;recoilV=drag.omega;$('viewport').dataset.releaseSpeed=velocity.length().toFixed(2);$('viewport').dataset.releaseSpin=recoilV.toFixed(2);}drag=null;plane.constant=0;gripMark.visible=false;releasePointer(dragId);canvas.style.cursor=tool==='grab'?'grab':'crosshair';}
  function reset(){
   clearBurn();
   stopPointer();npc.g.position.set(0,.04,0);npc.g.rotation.set(0,0,0);npc.g.scale.setScalar(1);
@@ -224,13 +237,14 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   return {object:npc.g,kind:'body'};
  }
  canvas.addEventListener('pointerdown',e=>{
-  if(!active||e.button!==0||drag||firePointer!==null)return;
+  if(!active||e.button!==0||drag||firePointer!==null||electricPointer!==null)return;
   const hit=hitPoint(e);if(!hit)return;const point=hit.point;e.preventDefault();canvas.setPointerCapture(e.pointerId);
   if(tool==='punch'){punch(point);releasePointer(e.pointerId);}
   if(tool==='hold'){toggleHold();releasePointer(e.pointerId);}
   if(tool==='slap'){slap();releasePointer(e.pointerId);}
   if(tool==='shoot'){shoot(point);releasePointer(e.pointerId);}
   if(tool==='fire'){firePointer=e.pointerId;ignite(point);}
+  if(tool==='electric'){electricPointer=e.pointerId;electrify(point);}
   if(tool==='grab'){
    if(anchored){say('묶여서 못 움직여요 ㅜㅜ');releasePointer(e.pointerId);return;}
    const part=grabPart(hit.object);plane.constant=-point.z;const p=planePoint(e);if(!p){releasePointer(e.pointerId);return;}
@@ -243,16 +257,18 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   if(tool==='water'){pour();releasePointer(e.pointerId);}
  });
  canvas.addEventListener('pointermove',e=>{
+  if(active&&electricPointer===e.pointerId){e.preventDefault();return;}
   if(active&&firePointer===e.pointerId){e.preventDefault();const hit=hitPoint(e);if(hit)fireAim.copy(npc.g.worldToLocal(hit.point.clone()));return;}
   if(!active||!drag||e.pointerId!==drag.id)return;e.preventDefault();const p=planePoint(e);if(!p)return;
   drag.target.copy(p.add(drag.offset));drag.target.x=clamp(drag.target.x,-12,12);drag.target.y=clamp(drag.target.y,.3,15);
  });
- const finish=e=>{if(drag?.id===e.pointerId||firePointer===e.pointerId)stopPointer();};
+ const finish=e=>{if(drag?.id===e.pointerId||firePointer===e.pointerId||electricPointer===e.pointerId)stopPointer();};
  canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);canvas.addEventListener('lostpointercapture',finish);
  window.addEventListener('blur',stopPointer);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPointer();});
- document.addEventListener('keyup',e=>{if(e.code==='Space'&&fireKeyboard)stopFire();});
+ document.addEventListener('keyup',e=>{if(e.code==='Space'){if(fireKeyboard)stopFire();if(electricKeyboard)stopElectric();}});
 
  function update(dt){
+  electricJitter.reset();
   t+=dt;dt=Math.min(dt,.035);
   npc.g.updateMatrixWorld(true);const previousCenter=npc.g.localToWorld(centerOfMass.clone());
   neckStretch=THREE.MathUtils.lerp(neckStretch,drag?.part.kind==='head'?.7+flopEnergy*.3:0,1-Math.exp(-dt*8));neck.scale.y=1+neckStretch;neck.position.y=5.7+neckStretch*.5;
@@ -375,6 +391,8 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.age+=dt;if(p.age>=p.life){particles.splice(i,1);continue;}p.v.y-=12*dt;p.p.addScaledVector(p.v,dt);if(p.p.y<.03){p.p.y=.03;p.v.y=Math.abs(p.v.y)*.2;}}
   particles.forEach((p,i)=>{dummy.position.copy(p.p);dummy.scale.setScalar(p.size*Math.max(.01,1-p.age/p.life));dummy.updateMatrix();particleMesh.setMatrixAt(i,dummy.matrix);particleMesh.setColorAt(i,color.set(p.tint));});
   particleMesh.count=particles.length;particleMesh.instanceMatrix.needsUpdate=true;if(particleMesh.instanceColor)particleMesh.instanceColor.needsUpdate=true;
+  if(electricity.held){electricJitter.apply(t);mouth.scale.y=1.4;}
+  electricity.update(dt);syncElectricSound();$('viewport').dataset.characterElectric=String(electricity.held);$('viewport').dataset.electricSegments=String(electricity.count);
   bubbleTime-=dt;if(bubbleTime<=0)$('characterBubble').classList.remove('show');
   const label=headRig.localToWorld(new THREE.Vector3(0,9.3,0)).project(camera);
   $('characterBubble').style.left=clamp((label.x*.5+.5)*innerWidth,110,innerWidth-110)+'px';$('characterBubble').style.top=clamp((-label.y*.5+.5)*innerHeight,95,innerHeight-250)+'px';
@@ -385,6 +403,6 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  syncName();
  return {scene,camera,get active(){return active;},enter,exit,update,resize,syncName,pause(){stopPointer();clearBurn();},
   setSuitColor(value){clearBurn();baseColor.set(value);suit.color.copy(baseColor);},
-  key(e){if(e.key==='Escape'){exit();return;}if(e.code==='Space'){e.preventDefault();const point=new THREE.Vector3(npc.g.position.x,npc.g.position.y+4.8,1.2);if(tool==='fire'){fireKeyboard=true;ignite();}else if(tool==='shoot')shoot(point);else if(tool==='slap')slap();else if(tool==='water')pour();else if(tool==='hold')toggleHold();else punch();}if(e.key.toLowerCase()==='r')reset();if(/^[1-7]$/.test(e.key)){const next=['punch','grab','hold','water','shoot','slap','fire'][Number(e.key)-1];select(next);if(next==='hold')toggleHold();}}
+  key(e){if(e.key==='Escape'){exit();return;}if(e.code==='Space'){e.preventDefault();const point=new THREE.Vector3(npc.g.position.x,npc.g.position.y+4.8,1.2);if(tool==='fire'){fireKeyboard=true;ignite();}else if(tool==='electric'){electricKeyboard=true;electrify();}else if(tool==='shoot')shoot(point);else if(tool==='slap')slap();else if(tool==='water')pour();else if(tool==='hold')toggleHold();else punch();}if(e.key.toLowerCase()==='r')reset();if(/^[1-8]$/.test(e.key)){const next=['punch','grab','hold','water','shoot','slap','fire','electric'][Number(e.key)-1];select(next);if(next==='hold')toggleHold();}}
  };
 }

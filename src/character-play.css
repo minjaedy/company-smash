@@ -12,7 +12,7 @@
 .play-character .vignette{background:linear-gradient(180deg,#080e1670,transparent 24%,transparent 70%,#080e1660)}
 .character-status{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 3px 11px;font-size:12px;color:#acbecb}
 .character-counter{flex-shrink:0;font-size:8px;letter-spacing:1.8px;color:#a98c75}.character-counter b{font-size:18px;font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:0;margin-right:6px;color:#f0d3b9}
-.character-tools{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}
+.character-tools{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:7px}
 .character-tools button{position:relative;display:flex;align-items:center;gap:9px;min-height:85px;text-align:left;padding:17px 10px;border:1px solid #ffffff1c;border-radius:10px;background:#17232de8;backdrop-filter:blur(18px);box-shadow:0 10px 30px #0002;transition:background .18s,border-color .18s,transform .15s}
 .character-tools button:hover{background:#293540}.character-tools button:active{transform:translateY(2px)}
 .character-tools button.active{border-color:#d3aa8266;background:linear-gradient(130deg,#6e4b3275,#26313a);box-shadow:inset 0 1px #e3bc9166,0 8px 25px #0002}
@@ -39,3 +39,6 @@
 @media(max-height:520px){.character-heading{top:88px}.character-heading h1{font-size:19px}.character-heading .eyebrow,.stage-note{display:none}.play-character .right-panel{top:85px;max-height:160px}.play-character .bottom{bottom:8px}.play-character .mode-switch{position:fixed;left:50%;top:17px;transform:translateX(-50%);margin:0}.play-character .mode-switch button{padding:7px 12px;min-height:34px}.character-tools button{min-height:53px;padding:8px 12px;flex-direction:row}.character-tools small,.character-status,.character-footer>span{display:none}.character-footer{position:absolute;right:0;top:-45px;margin:0}.play-character header .brand>span:last-child{display:none}.play-character header .header-right .icon-btn:last-child{display:none}}
 
 .character-tools button[data-character-tool=fire] svg{stroke:#ffb16b}
+
+.character-tools button[data-character-tool=electric] svg{stroke:#8cdefb}.character-tools button[data-character-tool=electric].active{border-color:#8cdefb80;background:linear-gradient(130deg,#25648180,#1d303d);box-shadow:inset 0 1px #c5f0ff55,0 0 16px #75cfff0d}
+@media(max-height:520px) and (min-width:651px){.character-tools button{padding:8px 4px;gap:4px}.character-tools svg{width:22px;height:22px}.character-tools b{font-size:10px}}

@@ -24,12 +24,15 @@ export function createBuildingDamage({renderer,scene,buildings,targets,boxGeomet
   // A solid broken top closes the clipped shell; the standing floors are not squashed.
   const roof=new THREE.Group();roof.position.set(b.x,b.h+.3,b.z);scene.add(roof);
   const cap=new THREE.Mesh(boxGeometry,concrete);cap.scale.set(b.w,.55,b.d);cap.castShadow=true;cap.receiveShadow=true;cap.userData.building=b;roof.add(cap);targets.push(cap);
+  // A citywide pass exposes every roof: batch rubble instead of adding 16 draw calls each.
+  const rubbleMeshes=[new THREE.InstancedMesh(boxGeometry,concrete,10),new THREE.InstancedMesh(boxGeometry,dark,6)],counts=[0,0],rubble=new THREE.Object3D();
   for(let i=0;i<16;i++){
-   const rubble=new THREE.Mesh(boxGeometry,i%3?concrete:dark);
-   rubble.scale.set(rand(.6,2.5),rand(.35,1.1),rand(.5,2.2));rubble.position.set(rand(-b.w*.43,b.w*.43),rand(.1,.6),rand(-b.d*.43,b.d*.43));rubble.rotation.set(rand(-.3,.3),rand(0,Math.PI),rand(-.3,.3));roof.add(rubble);
+   const index=i%3?0:1;
+   rubble.scale.set(rand(.6,2.5),rand(.35,1.1),rand(.5,2.2));rubble.position.set(rand(-b.w*.43,b.w*.43),rand(.1,.6),rand(-b.d*.43,b.d*.43));rubble.rotation.set(rand(-.3,.3),rand(0,Math.PI),rand(-.3,.3));rubble.updateMatrix();rubbleMeshes[index].setMatrixAt(counts[index]++,rubble.matrix);
   }
+  for(const mesh of rubbleMeshes){mesh.instanceMatrix.needsUpdate=true;roof.add(mesh);}
   roof.visible=false;
-  return b.damage={remaining:1,height:b.h,from:b.h,to:b.h,age:1,plane,materials,roof,cap,hits:0};
+  return b.damage={remaining:1,height:b.h,from:b.h,to:b.h,age:1,plane,materials,roof,cap,rubbleMeshes,hits:0};
  }
  function shedBand(b,top,bottom,x,z){
   const nx=clamp(Math.round(b.w/5),3,8),nz=clamp(Math.round(b.d/5),3,8),ny=clamp(Math.ceil((top-bottom)/3),1,4);
@@ -58,6 +61,6 @@ export function createBuildingDamage({renderer,scene,buildings,targets,boxGeomet
  }}
  function syncLighting(){for(const b of buildings)if(b.damage)for(const entry of b.damage.materials)entry.copies.forEach((copy,i)=>{if(copy.emissive)copy.emissiveIntensity=entry.originals[i].emissiveIntensity;});}
  function detachRoof(b){if(b.damage)b.damage.roof.visible=false;}
- function reset(){for(const b of buildings){const d=b.damage;if(!d)continue;scene.remove(d.roof);const index=targets.indexOf(d.cap);if(index>=0)targets.splice(index,1);for(const entry of d.materials){entry.mesh.material=entry.original;entry.copies.forEach(copy=>copy.dispose());}delete b.damage;}}
+ function reset(){for(const b of buildings){const d=b.damage;if(!d)continue;scene.remove(d.roof);d.rubbleMeshes.forEach(mesh=>mesh.dispose());const index=targets.indexOf(d.cap);if(index>=0)targets.splice(index,1);for(const entry of d.materials){entry.mesh.material=entry.original;entry.copies.forEach(copy=>copy.dispose());}delete b.damage;}}
  return {hit,update,reset,syncLighting,detachRoof,height:b=>b.damage?.height??b.h};
 }

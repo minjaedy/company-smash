@@ -33,5 +33,7 @@ test('damage uses actual building height and restores shared materials and click
  assert.ok(damage.height(b)>9&&damage.height(b)<11);assert.equal(group.scale.y,1);
  assert.notEqual(mesh.material,shared);assert.equal(untouched.material.clippingPlanes,null);
  assert.ok(fragments.length>0);assert.equal(targets.length,2);
- damage.reset();assert.equal(targets.length,1);assert.equal(mesh.material,shared);assert.equal(damage.height(b),11);
+ assert.equal(b.damage.roof.children.length,3);assert.equal(b.damage.rubbleMeshes.reduce((n,m)=>n+m.count,0),16);
+ let disposed=0;b.damage.rubbleMeshes.forEach(m=>m.addEventListener('dispose',()=>disposed++));
+ damage.reset();assert.equal(disposed,2);assert.equal(targets.length,1);assert.equal(mesh.material,shared);assert.equal(damage.height(b),11);
 });
