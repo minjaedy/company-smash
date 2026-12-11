@@ -1,4 +1,6 @@
 import {createCharacterPlay} from './character-play.js';
+import {createFaceTexture} from './face-texture.js';
+import {setupFacePhoto} from './face-photo.js';
 import {createBuildingDamage} from './building-damage.js';
 import {createAircraftVoice} from './aircraft-audio.js';
 import {createProjectileVoice} from './flight-audio.js';
@@ -113,13 +115,13 @@ function start(){
  for(let i=0;i<4;i++){const q=new THREE.Mesh(boxGeo,markmat);q.scale.set(2.3,.04,.09);q.position.set(i%2?0:(i===0?6:-6),.02,i%2?(i===1?6:-6):0);if(i%2)q.rotation.y=Math.PI/2;marker.add(q);}
  let chosen=null,effect='burst',strength=1.5,slow=false,quality=true,takes=0,time=0,shake=0,flash=0,lastTrigger=-10,cameraTween=null,soundOn=false;
  const bursts=[],debris=[],rings=[],aircraft=[],events=[],projectiles=[],fireballs=[],scorches=[];
- // A deliberately toy-like fictional character. No photos, likeness capture or online sharing.
+ // A toy-like character; optional face images are processed locally and never uploaded.
  const npc={g:new THREE.Group(),v:new THREE.Vector3(),flying:false,scared:0,cooldown:0,enabled:true,name:'월요몬'};npc.g.scale.setScalar(1.8);scene.add(npc.g);
  const npcSkin=new THREE.MeshStandardMaterial({color:'#e1b493',roughness:.55}),npcSuit=new THREE.MeshStandardMaterial({color:'#35435d',roughness:.6});
  const npcHead=new THREE.Mesh(new THREE.SphereGeometry(1.55,20,14),npcSkin);npcHead.position.y=6.8;npcHead.scale.set(1,1.08,.95);npc.g.add(npcHead);
  const npcHair=new THREE.Mesh(new THREE.SphereGeometry(1.58,16,10,0,Math.PI*2,0,Math.PI*.5),dark);npcHair.position.y=7.1;npc.g.add(npcHair);
  box(npc.g,2.5,2.8,1.45,0,3.95,0,npcSuit);box(npc.g,.8,1.9,.12,0,4.25,.77,white);box(npc.g,.22,1.7,.12,0,4.15,.9,mat('#b46c57'));
- for(const x of [-.55,.55]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.16,10,8),dark);eye.position.set(x,7,1.4);npc.g.add(eye);}
+ const eyes=[];for(const x of [-.55,.55]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.16,10,8),dark);eye.position.set(x,7,1.4);npc.g.add(eye);eyes.push(eye);}
  const mouth=new THREE.Mesh(new THREE.SphereGeometry(.24,10,8),dark);mouth.position.set(0,6.28,1.43);mouth.scale.set(1,.25,.3);npc.g.add(mouth);
  const arms=[],legs=[];for(const side of [-1,1]){const arm=new THREE.Group();arm.position.set(side*1.55,4.9,0);box(arm,.65,2.2,.75,0,-.85,0,npcSuit);const hand=new THREE.Mesh(new THREE.SphereGeometry(.4,12,8),npcSkin);hand.position.y=-2;arm.add(hand);npc.g.add(arm);arms.push(arm);const leg=new THREE.Group();leg.position.set(side*.65,2.55,0);box(leg,.85,2.3,.85,0,-1.05,0,dark);box(leg,1,.45,1.6,0,-2.25,.3,dark);npc.g.add(leg);legs.push(leg);}
  function labelSprite(text,bubble=false){const c=document.createElement('canvas');c.width=768;c.height=bubble?220:128;const ctx=c.getContext('2d');ctx.fillStyle=bubble?'#f8eddb':'#15222de8';ctx.beginPath();ctx.roundRect(6,6,756,c.height-(bubble?40:12),bubble?35:22);ctx.fill();if(bubble){ctx.beginPath();ctx.moveTo(355,170);ctx.lineTo(384,216);ctx.lineTo(410,170);ctx.fill();}ctx.fillStyle=bubble?'#352820':'#eadbc9';ctx.font=(bubble?'600 58px':'500 52px')+' "Malgun Gothic",sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,384,bubble?95:65,700);const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;const m=new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false});const sprite=new THREE.Sprite(m);sprite.scale.set((bubble?30:22)/1.5,(bubble?8.6:3.7)/1.5,1);sprite.position.y=bubble?23:10;sprite.renderOrder=8;npc.g.add(sprite);return sprite;}
@@ -133,6 +135,7 @@ function start(){
  const intro=createFirstAttack({camera,controls,npc,mouth,arms,head:()=>npcHead.parent,bubble:()=>npcBubble,label:()=>npcLabel,overlay:$('firstAttack'),dialogue:$('firstDialogue'),viewport:$('viewport')});
  $('skipIntro').onclick=()=>intro.finish();
  const characterPlay=createCharacterPlay({canvas:renderer.domElement,npc,arms,legs,mouth,suit:npcSuit,soundEnabled:()=>soundOn,onMode:enabled=>{intro.finish();controls.enabled=!enabled;cameraTween=null;for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}worldPass.scene=enabled?characterPlay.scene:scene;worldPass.camera=enabled?characterPlay.camera:camera;}});
+ const facePhoto=setupFacePhoto({face:createFaceTexture(npcHead,[npcHair,...eyes,mouth]),toast,viewport:$('viewport'),onOpenChange:open=>{if(open)for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}}});
  $('welcomeForm').onsubmit=e=>{e.preventDefault();const name=$('welcomeName').value.trim().slice(0,12);if(!name){$('welcomeName').setAttribute('aria-invalid','true');$('welcomeError').textContent='이름을 입력해 주세요.';$('welcomeName').focus();return;}npc.name=name;$('npcName').value=name;npcLabel=changeLabel(npcLabel,name);characterPlay.syncName();$('welcome').hidden=true;};
  $('npcApply').onclick=()=>{npc.name=$('npcName').value.trim().slice(0,12)||'월요몬';$('npcName').value=npc.name;npcLabel=changeLabel(npcLabel,npc.name);characterPlay.setSuitColor($('npcColor').value);characterPlay.syncName();toast('캐릭터 설정을 적용했어요');};
  $('npcToggle').onclick=()=>{npc.enabled=!npc.enabled;$('npcToggle').setAttribute('aria-pressed',npc.enabled);$('npcToggle').textContent=npc.enabled?'캐릭터 켜짐':'캐릭터 꺼짐';};
@@ -267,12 +270,12 @@ function start(){
  for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{const v=views[b.dataset.view];cameraTween={from:camera.position.clone(),to:new THREE.Vector3(...v[0]),targetFrom:controls.target.clone(),targetTo:new THREE.Vector3(...v[1]),t:0};for(const o of document.querySelectorAll('[data-view]'))o.setAttribute('aria-pressed',o===b);};
  $('quality').onclick=()=>{quality=!quality;renderer.setPixelRatio(quality?Math.min(devicePixelRatio,mobile?1.25:1.6):1);sun.castShadow=quality;renderer.shadowMap.needsUpdate=true;bloom.enabled=quality;$('quality').textContent=quality?'화질 · 높음':'화질 · 가볍게';$('qualityLabel').textContent=quality?'HIGH':'LITE';resize();};
  $('capture').onclick=()=>{composer.render();const link=document.createElement('a');link.download='CITYFRAME-'+Date.now()+'.png';link.href=renderer.domElement.toDataURL('image/png');link.click();toast('현재 장면을 PNG로 저장했어요');};
- document.addEventListener('keydown',e=>{if(!$('welcome').hidden)return;if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(intro.active){if(e.key==='Escape')intro.finish();return;}if(e.key==='Escape'&&document.body.classList.contains('cinema')){cinema(false);return;}if(characterPlay.active){characterPlay.key(e);return;}if(e.code==='Space'){e.preventDefault();trigger();}if(e.key.toLowerCase()==='r')reset();if(e.key==='Escape')cinema(false);if(/[1-5]/.test(e.key)&&e.key.length===1)selectEffect(Object.keys(descriptions)[Number(e.key)-1]);});
+ document.addEventListener('keydown',e=>{if(facePhoto.open||!$('welcome').hidden)return;if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(intro.active){if(e.key==='Escape')intro.finish();return;}if(e.key==='Escape'&&document.body.classList.contains('cinema')){cinema(false);return;}if(characterPlay.active){characterPlay.key(e);return;}if(e.code==='Space'){e.preventDefault();trigger();}if(e.key.toLowerCase()==='r')reset();if(e.key==='Escape')cinema(false);if(/[1-5]/.test(e.key)&&e.key.length===1)selectEffect(Object.keys(descriptions)[Number(e.key)-1]);});
  function resize(){if(characterPlay.active)characterPlay.resize();camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);for(const p of [smoke,fire])p.material.uniforms.px.value=innerHeight*renderer.getPixelRatio()*.9;}
  addEventListener('resize',resize);let last=performance.now(),frame=0,shakeOffset=new THREE.Vector3();
  document.addEventListener('visibilitychange',()=>{last=performance.now();if(document.hidden&&audio?.state==='running')audio.suspend();else if(!document.hidden&&soundOn)audio?.resume();});
  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;});
- function animate(now){requestAnimationFrame(animate);if(document.hidden){last=now;return;}let realDt=clamp((now-last)/1000,0,.045);last=now;if(characterPlay.active){characterPlay.update(realDt);composer.render();frame++;return;}const dt=realDt*(intro.active?intro.worldSpeed:(slow?.25:1));time+=dt;
+ function animate(now){requestAnimationFrame(animate);if(document.hidden){last=now;return;}let realDt=clamp((now-last)/1000,0,.045);last=now;if(facePhoto.open){composer.render();frame++;return;}if(characterPlay.active){characterPlay.update(realDt);composer.render();frame++;return;}const dt=realDt*(intro.active?intro.worldSpeed:(slow?.25:1));time+=dt;
   camera.position.sub(shakeOffset);shakeOffset.set(0,0,0);
   if(cameraTween){const c=cameraTween;c.t=Math.min(c.t+realDt,1);const p=c.t*c.t*(3-2*c.t);camera.position.lerpVectors(c.from,c.to,p);controls.target.lerpVectors(c.targetFrom,c.targetTo,p);if(c.t===1)cameraTween=null;}if(!intro.active)controls.update(realDt);
   for(let i=events.length-1;i>=0;i--)if(time>=events[i].at){const e=events.splice(i,1)[0];e.fn();}
