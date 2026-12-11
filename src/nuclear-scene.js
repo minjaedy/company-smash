@@ -8,16 +8,17 @@ export function nuclearFlashEnvelope(age){
 
 // Cinematic map units only; the shock front must reach every parcel, even from a corner.
 export function nuclearCoverage(buildings,x,z){
- const hits=buildings.filter(b=>!b.down).map(b=>({building:b,distance:Math.hypot(b.x-x,b.z-z)}));
- const radius=Math.max(450,...hits.map(q=>q.distance+Math.hypot(q.building.w,q.building.d)));
+ const parcels=buildings.map(b=>({building:b,distance:Math.hypot(b.x-x,b.z-z)})),hits=parcels.filter(q=>!q.building.down);
+ const radius=Math.max(450,...parcels.map(q=>q.distance+Math.hypot(q.building.w,q.building.d)));
  return {radius,hits:hits.map(q=>({...q,delay:NUCLEAR_TIMING.shockStart+q.distance/NUCLEAR_TIMING.shockSpeed})),duration:NUCLEAR_TIMING.shockStart+radius/NUCLEAR_TIMING.shockSpeed};
 }
 
 export function createNuclearCloud(scene){
- let shot=null;
- function clear(){if(!shot)return;scene.remove(shot.group);shot.group.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();if(o.isInstancedMesh)o.dispose();}});shot=null;}
+ const shots=[];
+ function remove(shot){scene.remove(shot.group);shot.group.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();if(o.isInstancedMesh)o.dispose();}});shots.splice(shots.indexOf(shot),1);}
+ function clear(){for(const shot of [...shots])remove(shot);}
  function start(x,z,radius,strength=1.5){
-  clear();const group=new THREE.Group();group.position.set(x,0,z);scene.add(group);
+  if(shots.length>=3)remove(shots[0]);const group=new THREE.Group();group.position.set(x,0,z);scene.add(group);
   const geometry=new THREE.SphereGeometry(1,14,10);
   const material=new THREE.MeshStandardMaterial({color:'#68615a',roughness:1,transparent:true,opacity:0,depthWrite:false,emissive:'#ff631a',emissiveIntensity:1.4});
   const cloudTime={value:0};
@@ -40,10 +41,10 @@ export function createNuclearCloud(scene){
     #include <colorspace_fragment>
    }`});
   const blast=new THREE.Mesh(new THREE.SphereGeometry(1,56,28,0,Math.PI*2,0,Math.PI/2),blastMaterial);blast.position.y=.5;group.add(blast);
-  shot={group,mesh,ring,blast,puffs,age:0,radius,scale,cloudTime};
+  shots.push({group,mesh,ring,blast,puffs,age:0,radius,scale,cloudTime});
  }
  const dummy=new THREE.Object3D();
- function update(dt){if(!shot)return;const s=shot;s.age+=dt;const t=s.age;
+ function update(dt){for(const s of [...shots]){s.age+=dt;const t=s.age;
   const cloudAge=Math.max(0,t-NUCLEAR_TIMING.cloudStart);s.cloudTime.value=cloudAge;s.mesh.visible=cloudAge>0;s.mesh.material.opacity=Math.max(0,Math.min(.96,cloudAge*.8)*Math.min(1,(20-t)/4));s.mesh.material.emissiveIntensity=Math.max(0,1.9-cloudAge*.28);
   s.puffs.forEach((p,i)=>{const grow=THREE.MathUtils.smoothstep(cloudAge-p.delay,0,3.5),roll=t*.08;
    dummy.position.set(p.x*s.scale*(.65+grow*.45)+Math.sin(i+roll)*5,p.y*s.scale*grow+Math.max(0,t-5)*3,p.z*s.scale*(.65+grow*.45));dummy.scale.setScalar(Math.max(.001,p.size*grow*s.scale));dummy.scale.y*=.82;dummy.rotation.set(0,i+t*.03,0);dummy.updateMatrix();s.mesh.setMatrixAt(i,dummy.matrix);
@@ -51,7 +52,7 @@ export function createNuclearCloud(scene){
   const front=Math.max(0,t-NUCLEAR_TIMING.shockStart)*NUCLEAR_TIMING.shockSpeed;s.ring.scale.setScalar(Math.max(1,front));s.ring.material.opacity=Math.max(0,1-front/s.radius)*.8;s.ring.visible=front>0&&front<s.radius;
   const fireRadius=s.radius*THREE.MathUtils.smoothstep(t,0,NUCLEAR_TIMING.fireGrow);
   s.blast.scale.set(Math.max(.01,fireRadius),Math.max(.01,fireRadius*.48),Math.max(.01,fireRadius));s.blast.material.uniforms.time.value=t;s.blast.material.uniforms.opacity.value=Math.min(.9,t*12)*THREE.MathUtils.clamp((NUCLEAR_TIMING.fireEnd-t)/(NUCLEAR_TIMING.fireEnd-NUCLEAR_TIMING.fireGrow),0,1);s.blast.visible=t<NUCLEAR_TIMING.fireEnd;
-  if(t>=20)clear();
- }
- return {start,update,reset:clear,get active(){return !!shot;}};
+  if(t>=20)remove(s);
+ }}
+ return {start,update,reset:clear,get active(){return shots.length>0;},get count(){return shots.length;}};
 }

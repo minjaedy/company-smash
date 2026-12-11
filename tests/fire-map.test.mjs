@@ -69,3 +69,14 @@ test('flash sweeps across the screen rapidly and is gone within 0.4 real seconds
  assert.ok(nuclearFlashEnvelope(.3).opacity<.02);
  assert.deepEqual(nuclearFlashEnvelope(.4),{radius:1,opacity:0,active:false});
 });
+test('successive nuclear attacks coexist, remain bounded and cover already destroyed parcels',()=>{
+ const scene=new THREE.Scene(),cloud=createNuclearCloud(scene);
+ cloud.start(0,0,900);cloud.update(3);const first=scene.children[0];
+ cloud.start(200,0,1000);assert.equal(cloud.count,2);assert.ok(scene.children.includes(first));
+ cloud.update(1);assert.equal(first.children[0].visible,true);
+ cloud.start(-200,0,1000);cloud.start(0,100,1000);assert.equal(cloud.count,3);assert.equal(scene.children.includes(first),false);
+ cloud.reset();assert.equal(cloud.count,0);assert.equal(scene.children.length,0);
+ const parcels=[{x:-500,z:-250,w:30,d:30},{x:500,z:250,w:30,d:30}];
+ const radius=nuclearCoverage(parcels,-500,-250).radius;parcels.forEach(b=>b.down=true);
+ const repeat=nuclearCoverage(parcels,-500,-250);assert.equal(repeat.radius,radius);assert.equal(repeat.hits.length,0);
+});
