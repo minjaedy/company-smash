@@ -7,7 +7,8 @@ export function setupFacePhoto({face,toast,viewport,onOpenChange=()=>{},doc=docu
  canvas.width=canvas.height=CROP_SIZE;
  function status(text){$('facePhotoStatus').textContent=text;}
  function updateButtons(){
-  $('facePhotoChoose').disabled=loading;$('welcomePhoto').disabled=loading;
+  $('facePhotoChoose').disabled=loading;$('welcomePhoto').disabled=loading;$('facePhotoQuick').disabled=loading;
+  $('facePhotoQuick').title=saved?'얼굴 사진 편집·변경':'얼굴 사진 추가';
   $('facePhotoEdit').hidden=$('facePhotoRemove').hidden=!saved;
   $('facePhotoChoose').textContent=saved?'사진 바꾸기':'사진 가져오기';
   $('welcomePhotoText').textContent=saved?'얼굴 사진 편집':'얼굴 사진 추가 · 선택';
@@ -33,6 +34,7 @@ export function setupFacePhoto({face,toast,viewport,onOpenChange=()=>{},doc=docu
  function choose(){file.value='';file.click();}
  $('facePhotoChoose').onclick=$('facePhotoChange').onclick=choose;
  $('welcomePhoto').onclick=()=>saved?open(saved,$('welcomePhoto')):choose();
+ $('facePhotoQuick').onclick=()=>saved?open(saved,$('facePhotoQuick')):choose();
  $('facePhotoEdit').onclick=()=>saved&&open(saved,$('facePhotoEdit'));
  $('facePhotoRemove').onclick=()=>{
   ++loadId;saved=null;face.clear();$('welcomePhotoThumb').removeAttribute('src');updateButtons();status('사진은 서버에 저장되지 않아요');toast('원래 얼굴로 되돌렸어요');
