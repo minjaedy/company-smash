@@ -32,5 +32,8 @@ test('toggle changes target scope without firing; pointer, held tools, keyboard 
   play.reset();play.setAll(false);play.select('punch');click(0);step(20);click(0);assert.equal(state.groupActions,'2,0,0');
   play.select('electric');click();assert.equal(state.groupElectric,1);play.setAll(true);step();assert.equal(state.groupElectric,0,'changing scope cancels a held action');
   play.select('electric');click();assert.equal(state.groupElectric,3);window.emit('blur');step();assert.equal(state.groupElectric,0);
+  play.reset();play.select('shoot');click();step(480);assert.equal(state.groupDowned,'true,true,true');assert.equal(state.groupBleeding,'1,1,1');
+  click();assert.equal(state.groupActions,'2,2,2');assert.equal(state.groupDowned,'true,true,true');
+  play.reset();step();assert.equal(state.groupDowned,'false,false,false');assert.equal(state.groupBleeding,'0,0,0');assert.equal(state.groupLegInjuries,'0,0;0,0;0,0');
  }finally{play.exit();await play.configure([]);for(const [key,value] of Object.entries(previous))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });

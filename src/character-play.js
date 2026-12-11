@@ -37,7 +37,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   const lower=new THREE.Mesh(upper.geometry,upper.material);lower.scale.set(isArm?.65:.85,isArm?1.1:1.15,isArm?.75:.85);lower.position.y=isArm?-.55:-.575;joint.add(lower);joint.visible=false;
   return {root,upper,tip,joint,isArm,index,original:{position:upper.position.clone(),scale:upper.scale.clone(),tipPosition:tip.position.clone()},angle:0,omega:0,bend:0,bendV:0};
  });
- const injuries=createCharacterInjuries({head:headRig,armJoints:limbRigs.slice(0,2).map(r=>r.joint)});
+ const injuries=createCharacterInjuries({head:headRig,armJoints:limbRigs.slice(0,2).map(r=>r.joint),legJoints:limbRigs.slice(2).map(r=>r.joint)});
  function articulate(enabled){for(const rig of limbRigs){
   rig.joint.visible=enabled;rig.joint.rotation.set(0,0,0);
   if(enabled){rig.upper.scale.y=1.15;rig.upper.position.y=rig.isArm?-.325:-.475;rig.joint.add(rig.tip);rig.tip.position.set(0,rig.isArm?-1.15:-1.2,rig.isArm?0:.3);}
@@ -88,7 +88,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  let recoil=0,recoilV=0,gloveAge=2,bubbleTime=0,combo=0,lastPunch=-9;
  let bucketAge=3,slapAge=2,shotAge=2,impactAge=2,reactTime=0,waterClock=0;
  let baseDistance=30,viewHeight=4.5,viewX=0;
- let loose=false,flopEnergy=0,headTilt=0,headTiltV=0;
+ let loose=false,downed=false,flopEnergy=0,headTilt=0,headTiltV=0;
  const centerOfMass=new THREE.Vector3(0,4.1,0),limbAcceleration=new THREE.Vector3(),lastVelocity=new THREE.Vector3();
  const bucketTarget=new THREE.Vector3(),shotTarget=new THREE.Vector3(),palmHit=new THREE.Vector3();
  let audio=null;const velocity=new THREE.Vector3(),gloveHit=new THREE.Vector3(),gloveStart=new THREE.Vector3();
@@ -147,7 +147,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  }
  function select(next){
   tool=next;stopPointer();
-  for(const b of doc.querySelectorAll('[data-character-tool]')){
+  for(const b of doc.querySelectorAll('button[data-character-tool]')){
    b.classList.toggle('active',b.dataset.characterTool===tool);b.setAttribute('aria-pressed',String(b.dataset.characterTool===tool));
   }
   $('characterHint').textContent=hints[tool];canvas.style.cursor=tool==='grab'?'grab':'crosshair';
@@ -163,7 +163,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  function reset(){
   reactions.reset();injuries.reset();clearBurn();
   stopPointer();npc.g.position.set(0,.04,0);npc.g.rotation.set(0,0,0);npc.g.scale.setScalar(1);
-  articulate(true);loose=false;flopEnergy=headTilt=headTiltV=0;lastVelocity.set(0,0,0);limbAcceleration.set(0,0,0);
+  articulate(true);loose=downed=false;flopEnergy=headTilt=headTiltV=0;lastVelocity.set(0,0,0);limbAcceleration.set(0,0,0);
   for(const rig of limbRigs){rig.angle=rig.omega=rig.bend=rig.bendV=0;rig.root.rotation.set(0,0,0);rig.root.visible=true;}
   mouth.scale.y=.25;neckStretch=0;headRig.position.set(0,0,0);headRig.rotation.set(0,0,0);neck.visible=true;neck.scale.y=1;
   velocity.set(0,0,0);recoil=recoilV=0;wet=0;suit.color.copy(baseColor);support.visible=anchored=false;
@@ -187,7 +187,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   reset();select('punch');syncName();onMode(true);resize();$('viewport').dataset.mode='character';
  }
  function exit(){
-  if(!active)return;reactions.reset();stopPointer();clearBurn();injuries.reset();wet=0;syncInjuries();active=false;
+  if(!active)return;reactions.reset();stopPointer();clearBurn();injuries.reset();wet=0;downed=false;syncInjuries();active=false;
   parked.parent.add(npc.g);npc.g.position.copy(parked.position);npc.g.rotation.copy(parked.rotation);npc.g.scale.copy(parked.scale);npc.g.visible=parked.visible;
   [...arms,...legs].forEach((o,i)=>{o.rotation.copy(parked.limbs[i]);o.visible=true;});mouth.scale.y=parked.mouth;suit.color.copy(baseColor);
   articulate(false);headRig.position.set(0,0,0);headRig.rotation.set(0,0,0);neck.visible=false;
@@ -215,29 +215,33 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   combo++;$('characterCount').textContent=String(combo).padStart(2,'0');$('viewport').dataset.characterActions=String(combo);
  }
  function syncInjuries(){
-  const state=injuries.snapshot,arms=state.arms.filter(Boolean).length;
+  const state=injuries.snapshot,arms=state.arms.filter(Boolean).length,legs=state.legs.filter(Boolean).length;
   $('viewport').dataset.characterBruises=String(state.total);$('viewport').dataset.characterArmInjuries=state.arms.join(',');
+  $('viewport').dataset.characterLegInjuries=state.legs.join(',');$('viewport').dataset.characterBleeding=String(state.bleeding);$('viewport').dataset.characterDowned=String(downed);
   const labels=[],reaction=reactions.snapshot;
-  if(state.total)labels.push('멍');if(arms)labels.push(arms===2?'양팔 부상':'팔 부상');
+  if(downed)labels.push('쓰러짐');if(state.total)labels.push(state.eyes.some(n=>n>.6)?'눈가 멍':'멍');if(arms)labels.push(arms===2?'양팔 부상':'팔 부상');if(legs)labels.push(legs===2?'양다리 부상':'다리 부상');
   if(wet>.15)labels.push('흠뻑 젖음');if(reaction.red)labels.push('얼얼한 볼');if(reaction.dizzy)labels.push('어질어질');
   if(burn.active)labels.push(burn.held?'불붙음':'그을음');if(electricity.held||reaction.static)labels.push('찌릿찌릿');if(anchored)labels.push('묶임');
   const text=labels.join(' · ');$('characterCondition').hidden=!text;if($('characterCondition').textContent!==text)$('characterCondition').textContent=text;
   $('viewport').dataset.characterWet=wet.toFixed(2);$('viewport').dataset.characterDizzy=String(reaction.dizzy);$('viewport').dataset.characterStatic=String(reaction.static);
  }
- function hurt(point,object,region){
+ function hurt(point,object,region,{bleed=false}={}){
   if(!region){const part=object?grabPart(object):null;
    if(part?.kind==='arm')region=arms.indexOf(part.object)===0?'leftArm':'rightArm';
+   else if(part?.kind==='leg')region=legs.indexOf(part.object)===0?'leftLeg':'rightLeg';
    else if(part?.kind==='head')region='head';
    else {const local=npc.g.worldToLocal(worldPoint(point.clone()));region=local.y>5.8?'head':Math.abs(local.x)>1.25&&local.y>2.1?(local.x<0?'leftArm':'rightArm'):'body';}
   }
-  const changed=injuries.hit(region);if(injuries.snapshot.total>1)reactions.daze();syncInjuries();return changed;
+  const changed=injuries.hit(region,{bleed});if(injuries.snapshot.total>1)reactions.daze();
+  if(bleed)for(let i=0;i<4;i++)addParticle(point,new THREE.Vector3((Math.random()-.5)*2,1+Math.random(),1+Math.random()),.045,.35,'#9b2732');
+  syncInjuries();return changed;
  }
  function punch(point,object){
   if(t-lastPunch<.13)return;lastPunch=t;const side=combo%2?1:-1;
   gloveHit.copy(point||new THREE.Vector3(npc.g.position.x,npc.g.position.y+4.8,1.2));
   gloveStart.copy(gloveHit).add(new THREE.Vector3(side*5,-1.4,5));gloveAge=0;glove.visible=true;
   recoilV+=side*6;velocity.x+=anchored?0:-side*3;velocity.y=anchored?0:2.3;
-  const injured=hurt(gloveHit,object);impactAt(gloveHit);say(injured?'아야… 팔이 안 움직여요!':['으악! 아파요!','아야! 잠깐만요!','살려주세요 ㅜㅜ','악! 그만 때려요!'][combo%4]);sound('punch');
+  const injured=hurt(gloveHit,object,null,{bleed:true});impactAt(gloveHit);say(injured?'아야… 힘이 안 들어가요!':['으악! 아파요!','아야! 잠깐만요!','살려주세요 ㅜㅜ','악! 그만 때려요!'][combo%4]);sound('punch');
  }
  function toggleHold(){
   anchored=!anchored;support.visible=anchored;stopPointer();loose=false;flopEnergy=0;velocity.set(0,0,0);recoil=recoilV=0;npc.g.position.set(0,.04,0);npc.g.rotation.set(0,0,0);
@@ -252,11 +256,13 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  function shoot(point,object){
   if(shotAge<.18)return;shotAge=0;shotTarget.copy(point);blaster.position.set(3.5,2.6,8);blaster.lookAt(shotTarget);blaster.rotateY(Math.PI);blaster.visible=true;
   const a=tracer.geometry.attributes.position;a.setXYZ(0,3.5,2.6,8);a.setXYZ(1,point.x,point.y,point.z);a.needsUpdate=true;tracer.visible=true;
-  recoilV+=(combo%2?1:-1)*4;velocity.x=anchored?0:-1.5;const injured=hurt(point,object);reactions.shoot();impactAt(point,'#ffe1a7');say(injured?'으악… 팔이 축 처져요!':['꿱!','헉! 잠깐만!','으악! 살려주세요 ㅜㅜ'][combo%3]);sound('shoot');
+  const first=!downed,side=combo%2?1:-1;if(anchored)toggleHold();downed=true;loose=true;
+  recoilV+=side*(first?7:2);velocity.x+=side*(first?2.5:.7);velocity.y=first?2:1.2;
+  hurt(point,object,null,{bleed:true});reactions.shoot();impactAt(point,'#ffe1a7');say(first?'꿱!':'억!');sound('shoot');
  }
  function slap(){
   if(slapAge<.35)return;slapAge=0;palm.visible=true;palmHit.set(npc.g.position.x,npc.g.position.y+6.7,1.8);
-  recoilV+=7;velocity.x=anchored?0:-2;reactions.slap();hurt(palmHit,null,'head');impactAt(palmHit,'#f5d4bb');say(['아야! 뺨은…!','그만 때려요 ㅜㅜ','잠깐만요!'][combo%3]);sound('slap');
+  recoilV+=7;velocity.x=anchored?0:-2;reactions.slap();hurt(palmHit,null,'head',{bleed:true});impactAt(palmHit,'#f5d4bb');say(['아야! 뺨은…!','그만 때려요 ㅜㅜ','잠깐만요!'][combo%3]);sound('slap');
  }
  function grabPart(object){
   for(let part=object;part&&part!==npc.g;part=part.parent){if(arms.includes(part))return {object:part,kind:'arm'};if(legs.includes(part))return {object:part,kind:'leg'};if(part===headRig)return {object:headRig,kind:'head'};}
@@ -296,7 +302,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
 
  function update(dt){
   reactions.undoPose();electricJitter.reset();
-  t+=dt;dt=Math.min(dt,.035);const armInjuries=injuries.snapshot.arms;injuries.update(dt);for(const rig of limbRigs)rig.joint.rotation.x=THREE.MathUtils.lerp(rig.joint.rotation.x,rig.isArm&&armInjuries[rig.index]?-.85:0,1-Math.exp(-dt*8));
+  t+=dt;dt=Math.min(dt,.035);const {arms:armInjuries,legs:legInjuries}=injuries.snapshot;injuries.update(dt,{downed});for(const rig of limbRigs)rig.joint.rotation.x=THREE.MathUtils.lerp(rig.joint.rotation.x,rig.isArm?(armInjuries[rig.index]?-.85:0):(legInjuries[rig.index-2]?.15:0),1-Math.exp(-dt*8));
   npc.g.updateMatrixWorld(true);const previousCenter=stagePoint(npc.g.localToWorld(centerOfMass.clone()));
   neckStretch=THREE.MathUtils.lerp(neckStretch,drag?.part.kind==='head'?.7+flopEnergy*.3:0,1-Math.exp(-dt*8));neck.scale.y=1+neckStretch;neck.position.y=5.7+neckStretch*.5;
   let gripAcceleration=new THREE.Vector3();
@@ -316,19 +322,23 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
     if(rig.root===drag?.part.object){
      const target=recoil+(rig.isArm?(rig.index===0?-2.7:2.7):0);
      const held=stepFlex(rig.angle,rig.omega,target,dt,18,1.8);rig.angle=held.angle;rig.omega=held.omega;
+    }else if(downed&&!drag){
+     // Fold with the fallen body; gravity-only limbs otherwise prop it up on hands and feet.
+     const side=rig.index%2?1:-1,limp=stepFlex(rig.angle,rig.omega,recoil+side*(rig.isArm?.18:.06),dt,10,3);
+     rig.angle=limp.angle;rig.omega=limp.omega;
     }else{
      const a={x:limbAcceleration.x+(rig.index%2?1:-1)*recoilV*Math.abs(recoilV)*.12,y:limbAcceleration.y};
      const limb=stepLimb(rig.angle,rig.omega,a,rig.isArm?2.2:2.4,dt);rig.angle=limb.angle;rig.omega=limb.omega;
     }
     const side=rig.index%2?1:-1;
-    const injured=rig.isArm&&armInjuries[rig.index];const targetBend=clamp(-(rig.omega-recoilV)*.12+limbAcceleration.x*(rig.isArm?.007:.004)+side*flopEnergy*.3-(injured?side*.8:0),-1.5,1.5);
+    const injured=rig.isArm?armInjuries[rig.index]:legInjuries[rig.index-2];const targetBend=clamp(-(rig.omega-recoilV)*.12+limbAcceleration.x*(rig.isArm?.007:.004)+side*flopEnergy*.3+(injured?side*(rig.isArm?-.8:.8):0),-1.5,1.5);
     const flex=stepFlex(rig.bend,rig.bendV,targetBend,dt,injured?9:rig.isArm?22:30,injured?1.1:rig.isArm?1.8:2.4);
     rig.bend=clamp(flex.angle,-1.65,1.65);rig.bendV=flex.omega;rig.joint.rotation.z=rig.bend;
     rig.root.rotation.set(0,0,rig.angle-recoil);
    }
    const head=stepFlex(headTilt,headTiltV,clamp(-limbAcceleration.x*.003-recoilV*.035,-.32,.32),dt,26,3);
    headTilt=head.angle;headTiltV=head.omega;
-  }else{headTilt*=Math.exp(-dt*8);for(const rig of limbRigs){const injured=rig.isArm&&armInjuries[rig.index],side=rig.index%2?1:-1;rig.joint.rotation.z=THREE.MathUtils.lerp(rig.joint.rotation.z,injured?-side*1.15+Math.sin(t*5)*.025:0,1-Math.exp(-dt*8));}}
+  }else{headTilt*=Math.exp(-dt*8);for(const rig of limbRigs){const injured=rig.isArm?armInjuries[rig.index]:legInjuries[rig.index-2],side=rig.index%2?1:-1;rig.joint.rotation.z=THREE.MathUtils.lerp(rig.joint.rotation.z,injured?side*(rig.isArm?-1.15:.85)+Math.sin(t*5)*.025:0,1-Math.exp(-dt*8));}}
   headRig.rotation.z=headTilt;headRig.position.set(Math.sin(headTilt)*6.8,neckStretch+(1-Math.cos(headTilt))*6.8,0);
   if(drag){
    npc.g.updateMatrixWorld(true);drag.pivot.copy(npc.g.worldToLocal(drag.surface.localToWorld(drag.local.clone())));
@@ -342,6 +352,8 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
    $('viewport').dataset.grabAngle=recoil.toFixed(2);
    $('viewport').dataset.gripError=stagePoint(drag.surface.localToWorld(drag.local.clone())).distanceTo(drag.anchor).toFixed(5);
   }else if(loose&&!anchored){
+   // A downed toy settles on its side instead of balancing upside down on its head.
+   if(downed){const resting=Math.PI/2+Math.round((recoil-Math.PI/2)/Math.PI)*Math.PI;recoilV+=((resting-recoil)*7-recoilV*1.5)*dt;}
    const flight=stepFlight({x:previousCenter.x,y:previousCenter.y,vx:velocity.x,vy:velocity.y,angle:recoil,omega:recoilV},dt);
    velocity.set(flight.vx,flight.vy,0);recoil=flight.angle;recoilV=flight.omega;npc.g.rotation.set(0,0,recoil);
    npc.g.position.set(flight.x,flight.y,0).sub(centerOfMass.clone().applyEuler(npc.g.rotation));
@@ -350,8 +362,9 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
    if(anchored){velocity.set(0,0,0);npc.g.position.lerp(new THREE.Vector3(0,.04,0),1-Math.exp(-dt*14));}
    else npc.g.position.addScaledVector(velocity,dt);
    const wrapped=Math.atan2(Math.sin(recoil),Math.cos(recoil));recoilV+=(-wrapped*(anchored?65:22)-recoilV*6)*dt;recoil+=recoilV*dt;
-   npc.g.rotation.set(0,Math.sin(t*.9)*.06,anchored?clamp(recoil,-.09,.09):recoil);
-   for(let i=0;i<2;i++){const target=(i?1:-1)*(armInjuries[i] ? .3 : .08+Math.min(.7,Math.abs(recoil))*.7);arms[i].rotation.z=THREE.MathUtils.lerp(arms[i].rotation.z,anchored?0:target,1-Math.exp(-dt*8));legs[i].rotation.x=Math.sin(t*15+i*Math.PI)*Math.min(.5,Math.max(0,npc.g.position.y)*.3);legs[i].rotation.z*=Math.exp(-dt*6);}
+   const limp=(legInjuries[0]-legInjuries[1])*.065+(legInjuries[0]+legInjuries[1])*.015*Math.sin(t*6);
+   npc.g.rotation.set(0,Math.sin(t*.9)*.06,anchored?clamp(recoil,-.09,.09):recoil+limp);
+   for(let i=0;i<2;i++){const target=(i?1:-1)*(armInjuries[i] ? .3 : .08+Math.min(.7,Math.abs(recoil))*.7);arms[i].rotation.z=THREE.MathUtils.lerp(arms[i].rotation.z,anchored?0:target,1-Math.exp(-dt*8));legs[i].rotation.x=Math.sin(t*15+i*Math.PI)*Math.min(.5,Math.max(0,npc.g.position.y)*.3);legs[i].rotation.z=THREE.MathUtils.lerp(legs[i].rotation.z,legInjuries[i]?(i?-.2:.2):0,1-Math.exp(-dt*6));}
   }
   lastVelocity.copy(velocity);
   // Head, feet, hands and torso all collide, including folded and upside-down poses.
@@ -427,7 +440,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   $('viewport').dataset.characterParticles=String(particles.length);
  }
  if(!embedded){$('modeCharacter').onclick=enter;$('modeCity').onclick=exit;$('characterReset').onclick=()=>{reset();say('휴…');};
- for(const button of doc.querySelectorAll('[data-character-tool]'))button.onclick=()=>{const next=button.dataset.characterTool;select(next);if(next==='hold')toggleHold();};}
+ for(const button of doc.querySelectorAll('button[data-character-tool]'))button.onclick=()=>{const next=button.dataset.characterTool;select(next);if(next==='hold')toggleHold();};}
  syncName();
  return {scene,camera,get active(){return active;},get anchored(){return anchored;},hit:hitPoint,pointerDown,pointerMove,pointerUp:finish,select,reset,stop:stopPointer,
   describeHit(hit){const part=grabPart(hit.object);return {kind:part.kind,index:[...arms,...legs].indexOf(part.object),point:part.object.worldToLocal(worldPoint(hit.point.clone()))};},

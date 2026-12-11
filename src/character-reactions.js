@@ -15,8 +15,8 @@ export function createCharacterReactions({body,head,scene,limbs}){
  const hairGeometry=new THREE.ConeGeometry(.15,.85,5),hairMaterial=new THREE.MeshStandardMaterial({color:'#313a41',roughness:.85});
  tufts.position.y=8.23;
  for(let i=0;i<7;i++){const m=mesh(tufts,hairGeometry,hairMaterial),a=(i-3)*.27;m.position.set(Math.sin(a)*1.2,Math.cos(a)*.35,.3);m.rotation.z=-a;}
- const cheek=mesh(head,cheekGeometry(.68,-.28,.62,.48),new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{opacity:{value:0}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 vUv;uniform float opacity;void main(){float a=1.-smoothstep(.15,1.,length((vUv-.5)*2.));gl_FragColor=vec4(.8,.24,.25,a*opacity);}'}));cheek.renderOrder=5;cheek.visible=false;
- const scuffs=group(body),scuffGeometry=new THREE.CircleGeometry(.24,12),scuffMaterial=new THREE.MeshBasicMaterial({color:'#20262c',transparent:true,opacity:.65,depthWrite:false});
+ const cheek=mesh(head,cheekGeometry(1.02,-.08,.30,.57),new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{opacity:{value:0}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec2 vUv;uniform float opacity;void main(){float a=1.-smoothstep(.15,1.,length((vUv-.5)*2.));gl_FragColor=vec4(.36,.16,.27,a*opacity);}'}));cheek.renderOrder=5;cheek.visible=false;
+ const scuffs=group(body),scuffGeometry=new THREE.CircleGeometry(.24,12),scuffMaterial=new THREE.MeshBasicMaterial({color:'#862a33',transparent:true,opacity:.72,depthWrite:false});
  for(let i=0;i<3;i++){const m=mesh(scuffs,scuffGeometry,scuffMaterial);m.position.set((i-1)*.65,3.5+i*.55,.805);m.rotation.z=i*.8;m.scale.set(1,.65,1);m.visible=false;}
  const puddle=group(scene),puddleGeometry=new THREE.CircleGeometry(1,48);
  for(let i=0;i<2;i++){const m=mesh(puddle,puddleGeometry,new THREE.MeshBasicMaterial({color:i?'#b0e8ff':'#69a5c3',transparent:true,opacity:0,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.y=.026+i*.002;m.scale.set(i?1.35:2.15,i?.65:1.25,1);}
