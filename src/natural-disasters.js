@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import {MAP_SCALE} from './city-layout.js';
 import {createTsunamiSurface} from './water-wave.js';
 
-export const TSUNAMI={width:820,height:135,start:-285,speed:18,life:35};
+export const TSUNAMI={width:820*MAP_SCALE,height:135,start:-285*MAP_SCALE,speed:18,life:35*MAP_SCALE};
 export function waveReachesBuilding(crest,previous,b,centerX=0){
  return Math.abs(b.x-centerX)<TSUNAMI.width/2+b.w/2&&crest>=b.z-b.d*.5&&previous<b.z+b.d*.5;
 }

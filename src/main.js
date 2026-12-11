@@ -5,6 +5,10 @@ import {createBuildingDamage} from './building-damage.js';
 import {createAircraftVoice} from './aircraft-audio.js';
 import {createProjectileVoice} from './flight-audio.js';
 import {createNaturalDisasters} from './natural-disasters.js';
+import {MAP_SCALE,CITY_MAP,CROSS_STREETS,ALLEY_STREETS,PARCEL_EDGES,BACK_STREETS,BACK_ROWS} from './city-layout.js';
+import {createRoadDamage} from './road-damage.js';
+import {createCityFire} from './fire-effects.js';
+import {createNuclearCloud,nuclearCoverage,NUCLEAR_TIMING,nuclearFlashEnvelope} from './nuclear-scene.js';
 import {createFirstAttack} from './first-attack.js';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -30,14 +34,14 @@ function start(){
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
  renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
  $('viewport').appendChild(renderer.domElement);renderer.domElement.setAttribute('aria-label','가상 도심 3D 화면');
- const scene=new THREE.Scene();scene.background=new THREE.Color('#8e9d9f');scene.fog=new THREE.FogExp2('#8e9d9f',.00075);
- const camera=new THREE.PerspectiveCamera(43,innerWidth/innerHeight,.3,1800);camera.position.set(mobile?115:155,mobile?265:220,mobile?235:225);
- const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(-4,8,-10);controls.enableDamping=true;controls.dampingFactor=.055;controls.minDistance=35;controls.maxDistance=510;controls.maxPolarAngle=Math.PI*.485;controls.minPolarAngle=.12;controls.autoRotateSpeed=.55;controls.enablePan=true;controls.update();
+ const scene=new THREE.Scene();scene.background=new THREE.Color('#8e9d9f');scene.fog=new THREE.FogExp2('#8e9d9f',.00018);
+ const camera=new THREE.PerspectiveCamera(43,innerWidth/innerHeight,.3,6000);camera.position.set(mobile?115:155,mobile?265:220,mobile?235:225);
+ const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(-4,8,-10);controls.enableDamping=true;controls.dampingFactor=.055;controls.minDistance=35;controls.maxDistance=3500;controls.maxPolarAngle=Math.PI*.485;controls.minPolarAngle=.12;controls.autoRotateSpeed=.55;controls.enablePan=true;controls.update();
  const composer=new EffectComposer(renderer), worldPass=new RenderPass(scene,camera);composer.addPass(worldPass);
  const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.34,.55,1.05);composer.addPass(bloom);composer.addPass(new OutputPass());
  const hemi=new THREE.HemisphereLight('#c4e2ee','#665342',2.0);scene.add(hemi);
  const sun=new THREE.DirectionalLight('#ffd8a1',3.1);sun.position.set(-130,170,110);sun.castShadow=true;sun.shadow.mapSize.set(mobile?1024:2048,mobile?1024:2048);Object.assign(sun.shadow.camera,{left:-200,right:200,top:210,bottom:-180,near:1,far:600});sun.shadow.bias=-.0003;sun.shadow.normalBias=.45;scene.add(sun);
- const sky=new THREE.Mesh(new THREE.SphereGeometry(1200,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{top:{value:new THREE.Color('#57798b')},bottom:{value:new THREE.Color('#ead0ab')}},vertexShader:'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec3 vP;uniform vec3 top,bottom;void main(){float h=clamp(normalize(vP).y*1.6,0.,1.);gl_FragColor=vec4(mix(bottom,top,pow(h,.65)),1.);}'}));scene.add(sky);
+ const sky=new THREE.Mesh(new THREE.SphereGeometry(5000,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:{top:{value:new THREE.Color('#57798b')},bottom:{value:new THREE.Color('#ead0ab')}},vertexShader:'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec3 vP;uniform vec3 top,bottom;void main(){float h=clamp(normalize(vP).y*1.6,0.,1.);gl_FragColor=vec4(mix(bottom,top,pow(h,.65)),1.);}'}));scene.add(sky);
  const boxGeo=new THREE.BoxGeometry(1,1,1), sphereGeo=new THREE.IcosahedronGeometry(1,1), cylinderGeo=new THREE.CylinderGeometry(1,1,1,10);
  const mat=(color,roughness=.8,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
  const concrete=mat('#8b9292'), dark=mat('#313a41',.6,.3), edge=mat('#c3c5bb',.65,.15), roadmat=mat('#363b3e'), sidewalk=mat('#8b8d85'), green=mat('#3d5140'), bark=mat('#4b4540'), polemat=mat('#525e64',.5,.5), white=mat('#bdbdb0');
@@ -50,20 +54,20 @@ function start(){
  }
  for(const c of ['#596268','#858a88','#424d53','#aaa69a']){const tx=facade(c,windows.length%2);windows.push(new THREE.MeshStandardMaterial({map:tx,color:'#c5d4d9',roughness:.32,metalness:.45,emissiveMap:tx,emissive:'#a09b8d',emissiveIntensity:.05}));}
  const groundTex=(()=>{const c=document.createElement('canvas');c.width=c.height=512;const ctx=c.getContext('2d');ctx.fillStyle='#42484b';ctx.fillRect(0,0,512,512);for(let i=0;i<24000;i++){ctx.fillStyle=rand()>.5?'rgba(220,215,190,.08)':'rgba(0,0,0,.09)';ctx.fillRect(rand()*512,rand()*512,rand()*2+1,1);}const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(35,35);t.colorSpace=THREE.SRGBColorSpace;return t;})();
- const ground=new THREE.Mesh(new THREE.PlaneGeometry(1400,1400),new THREE.MeshStandardMaterial({map:groundTex,color:'#999c96',roughness:.87}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);targets.push(ground);
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(2400,2400),new THREE.MeshStandardMaterial({map:groundTex,color:'#999c96',roughness:.87}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);targets.push(ground);
  // One fictional boulevard, with narrow service streets and irregular rear parcels.
- const crossStreets=[-164,182], alleyStreets=[-262,-67,73,278];
+ const crossStreets=CROSS_STREETS, alleyStreets=ALLEY_STREETS;
  const isJunction=x=>crossStreets.some(q=>Math.abs(x-q)<15);
  const yellow=mat('#c7aa68'), curb=mat('#a3a79f');
- box(city,710,.08,43,0,.08,0,roadmat,false);
- for(const z of [-25,25]){box(city,710,.3,6,0,.15,z,sidewalk,false);box(city,710,.15,.3,0,.34,z-Math.sign(z)*3,curb,false);}
- for(const x of crossStreets){box(city,15,.09,380,x,.09,0,roadmat,false);for(const z of [-31,31])for(let q=-5.5;q<6;q+=2.1)box(city,1.05,.025,4,x+q,.36,z,white,false);}
- for(let x=-350;x<355;x+=9){if(isJunction(x))continue;for(const z of [-16,-11,-6,6,11,16])box(city,4,.025,.15,x,.15,z,white,false);for(const z of [-.25,.25])box(city,9,.026,.13,x,.155,z,yellow,false);}
+ box(city,CITY_MAP.width,.08,43,0,.08,0,roadmat,false);
+ for(const z of [-25,25]){box(city,CITY_MAP.width,.3,6,0,.15,z,sidewalk,false);box(city,CITY_MAP.width,.15,.3,0,.34,z-Math.sign(z)*3,curb,false);}
+ for(const x of crossStreets){box(city,15,.09,CITY_MAP.depth,x,.09,0,roadmat,false);for(const z of [-31,31])for(let q=-5.5;q<6;q+=2.1)box(city,1.05,.025,4,x+q,.36,z,white,false);}
+ for(let x=-CITY_MAP.halfWidth+5;x<CITY_MAP.halfWidth;x+=9){if(isJunction(x))continue;for(const z of [-16,-11,-6,6,11,16])box(city,4,.025,.15,x,.15,z,white,false);for(const z of [-.25,.25])box(city,9,.026,.13,x,.155,z,yellow,false);}
  for(const x of crossStreets)for(const side of [-1,1])for(let z=-19;z<20;z+=2)box(city,4.3,.03,1.05,x+side*13,.16,z,white,false);
- for(const side of [-1,1]){for(const x of alleyStreets)box(city,8,.07,156,x,.075,side*106,roadmat,false);for(const z of [91,145])box(city,670,.075,8,0,.08,side*z,roadmat,false);}
+ for(const side of [-1,1]){for(const x of alleyStreets)box(city,8,.07,250,x,.075,side*153,roadmat,false);for(const z of BACK_STREETS)box(city,CITY_MAP.width-40,.075,8,0,.08,side*z,roadmat,false);}
  // Direction arrows and bus bay markings are generic road details, not map data.
  const arrowCanvas=document.createElement('canvas');arrowCanvas.width=64;arrowCanvas.height=128;const ax=arrowCanvas.getContext('2d');ax.fillStyle='#e2e0ce';ax.beginPath();ax.moveTo(32,4);ax.lineTo(59,51);ax.lineTo(40,51);ax.lineTo(40,119);ax.lineTo(24,119);ax.lineTo(24,51);ax.lineTo(5,51);ax.closePath();ax.fill();const arrowTex=new THREE.CanvasTexture(arrowCanvas),arrowMat=new THREE.MeshBasicMaterial({map:arrowTex,transparent:true,depthWrite:false,opacity:.7});
- for(let x=-270;x<300;x+=100)for(const side of [-1,1])for(const z of [8.5,18.5]){const m=new THREE.Mesh(new THREE.PlaneGeometry(2.1,4.8),arrowMat);m.rotation.set(-Math.PI/2,0,side>0?Math.PI/2:-Math.PI/2);m.position.set(x,.19,side*z);city.add(m);}
+ for(let x=-460;x<500;x+=100)for(const side of [-1,1])for(const z of [8.5,18.5]){const m=new THREE.Mesh(new THREE.PlaneGeometry(2.1,4.8),arrowMat);m.rotation.set(-Math.PI/2,0,side>0?Math.PI/2:-Math.PI/2);m.position.set(x,.19,side*z);city.add(m);}
  function build(x,z,w,d,h,type){const group=new THREE.Group();group.position.set(x,.3,z);city.add(group);const sourceMaterial=windows[type%4],material=sourceMaterial.clone(),map=sourceMaterial.map.clone();map.wrapS=map.wrapT=THREE.RepeatWrapping;map.repeat.set(w/26,h/90);material.map=map;material.emissiveMap=map;material.roughness=.24;material.metalness=.52;windows.push(material);
   const mesh=box(group,w,h,d,0,h/2,0,material);targets.push(mesh);box(group,w+1.2,1.1,d+1.2,0,.55,0,concrete);box(group,w+.55,.65,d+.55,0,h+.1,0,dark);
   // Broad glazing and thin mullions retain detail at street and aerial scales.
@@ -74,7 +78,7 @@ function start(){
   box(group,w*.65,1,3,0,4,d/2+1.2,dark);box(group,w*.32,3.7,.12,0,1.9,d/2+.1,windows[2]);
   const b={group,mesh,x,z,w,d,h,fall:null,down:false};mesh.userData.building=b;buildings.push(b);return b;
  }
- const parcelEdges=[-326,-262,-164,-67,73,182,278,326];let copperBuilding;
+ const parcelEdges=PARCEL_EDGES;let copperBuilding;
  for(const side of [-1,1])for(let j=0;j<parcelEdges.length-1;j++){
   const left=parcelEdges[j]+8,right=parcelEdges[j+1]-8,width=right-left,n=Math.max(1,Math.floor(width/36)),slot=width/n;
   for(let k=0;k<n;k++){
@@ -83,7 +87,7 @@ function start(){
    let h=side<0?rnd(43,98):rnd(28,63);if(j===3&&k===0&&side<0)h=107;
    const b=build(x,z,w,d,h,Math.floor(rand()*4));
    if(side<0&&j===2&&k===0)copperBuilding=b;
-   for(const row of [112,168]){const rw=Math.min(w-3,rnd(16,28)),rz=side*(row+rnd(-3,3));box(city,slot-2,.2,40,x,.18,rz,sidewalk,false);build(x+rnd(-2,2),rz,rw,rnd(19,29),rnd(12,32),Math.floor(rand()*4));}
+   for(const row of BACK_ROWS){const rw=Math.min(w-3,rnd(16,28)),rz=side*(row+rnd(-3,3));box(city,slot-2,.2,40,x,.18,rz,sidewalk,false);build(x+rnd(-2,2),rz,rw,rnd(19,29),rnd(12,32),Math.floor(rand()*4));}
   }
  }
  if(copperBuilding){const b=copperBuilding,c=document.createElement('canvas');c.width=256;c.height=512;const cx=c.getContext('2d');cx.fillStyle='#9a6446';cx.fillRect(0,0,256,512);for(let y=16;y<512;y+=32)for(let x=12;x<256;x+=32){cx.fillStyle='#23353c';cx.fillRect(x,y,19,21);cx.fillStyle='#bc8762';cx.fillRect(x-3,y-12,2,32);}const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;b.mesh.material=new THREE.MeshStandardMaterial({map:t,color:'#f4dfc3',roughness:.35,metalness:.65});
@@ -95,15 +99,15 @@ function start(){
  const openingOffset=new THREE.Vector3(mobile?67:115,mobile?172:140,mobile?225:205);
  camera.position.copy(focus).add(openingOffset);controls.target.copy(focus);controls.update();
  function tree(x,z,s=1){cylinder(city,.28*s,3*s,x,1.7*s,z,bark);for(let i=0;i<3;i++){const m=new THREE.Mesh(sphereGeo,green);m.position.set(x+(i-1)*1.1*s,4*s+(i%2)*1.4*s,z+(i%2)*.6*s);m.scale.set(2.1*s,2.6*s,2.1*s);m.castShadow=true;city.add(m);}}
- for(let x=-335;x<340;x+=18)if(!isJunction(x)&&!alleyStreets.some(v=>Math.abs(v-x)<5))for(const z of [-25.5,25.5])tree(x,z,.8);
+ for(let x=-CITY_MAP.halfWidth+20;x<CITY_MAP.halfWidth-15;x+=18)if(!isJunction(x)&&!alleyStreets.some(v=>Math.abs(v-x)<5))for(const z of [-25.5,25.5])tree(x,z,.8);
  const lampmat=new THREE.MeshStandardMaterial({color:'#ffdfa0',emissive:'#ffce78',emissiveIntensity:.25});
- for(let x=-320;x<330;x+=34)if(!isJunction(x))for(const z of [-23,23]){cylinder(city,.12,7,x,3.5,z,polemat);box(city,.16,.15,3,x,7,z-Math.sign(z)*1.4,polemat,false);box(city,.65,.1,1,x,6.95,z-Math.sign(z)*2.4,lampmat,false);}
+ for(let x=-CITY_MAP.halfWidth+35;x<CITY_MAP.halfWidth-25;x+=34)if(!isJunction(x))for(const z of [-23,23]){cylinder(city,.12,7,x,3.5,z,polemat);box(city,.16,.15,3,x,7,z-Math.sign(z)*1.4,polemat,false);box(city,.65,.1,1,x,6.95,z-Math.sign(z)*2.4,lampmat,false);}
  for(const [x,z] of [[-35,26],[115,-26]]){box(city,11,.2,4,x,.35,z,dark);box(city,12,.22,4.5,x,3.6,z,dark);for(const a of [-5,5])box(city,.14,3.3,.14,x+a,2,z,polemat,false);box(city,10,2.8,.12,x,1.9,z+Math.sign(z)*1.7,windows[2]);box(city,8,.55,1,x,.85,z,edge);}
  const carMats=['#d8d7ca','#506976','#303d43','#9c6956','#777e72'].map(c=>mat(c,.38,.3));
  function car(){const g=new THREE.Group();box(g,1.85,.7,4.1,0,.6,0,pick(carMats));box(g,1.65,.6,2.15,0,1.19,-.15,dark);box(g,1.5,.12,1.5,0,1.53,-.17,pick(carMats));for(const x of [-.9,.9])for(const z of [-1.25,1.25]){const m=cylinder(g,.36,.18,x,.4,z,dark);m.rotation.z=Math.PI/2;}box(g,1.6,.17,.12,0,.75,2.07,lampmat,false);return g;}
- for(let i=0;i<38;i++){const g=car(),dir=i%2?1:-1,lane=pick([3.5,8.5,13.5,18.5])*dir;g.position.set(rnd(-345,345),.1,lane);g.rotation.y=dir*Math.PI/2;city.add(g);traffic.push({g,dir,speed:rnd(5,10)});}
+ for(let i=0;i<38;i++){const g=car(),dir=i%2?1:-1,lane=pick([3.5,8.5,13.5,18.5])*dir;g.position.set(rnd(-CITY_MAP.halfWidth+10,CITY_MAP.halfWidth-10),.1,lane);g.rotation.y=dir*Math.PI/2;city.add(g);traffic.push({g,dir,speed:rnd(5,10)});}
  // Skyline is deliberately abstract, without names, signage or recognizable landmarks.
- const distant=mat('#657781');for(let i=0;i<95;i++){const theta=rand()*Math.PI*2,r=rnd(430,640),h=rnd(18,112);box(city,rnd(14,35),h,rnd(15,33),Math.cos(theta)*r,h/2,Math.sin(theta)*r,distant,false);}
+ const distant=mat('#657781');for(let i=0;i<95;i++){const theta=rand()*Math.PI*2,r=rnd(700,1000),h=rnd(18,112);box(city,rnd(14,35),h,rnd(15,33),Math.cos(theta)*r,h/2,Math.sin(theta)*r,distant,false);}
 
  // Bake the static architecture by material: hundreds of tiny details share a draw call.
  function bake(group,keep=null){const groups=new Map();for(const m of [...group.children]){if(!m.isMesh||m===keep)continue;m.updateMatrix();const geo=m.geometry.clone().applyMatrix4(m.matrix);let list=groups.get(m.material);if(!list){list=[];groups.set(m.material,list);}list.push(geo);group.remove(m);}for(const [material,list] of groups){const g=mergeGeometries(list,false);list.forEach(v=>v.dispose());if(!g)continue;const m=new THREE.Mesh(g,material);m.castShadow=true;m.receiveShadow=true;group.add(m);}}
@@ -115,6 +119,8 @@ function start(){
  for(let i=0;i<4;i++){const q=new THREE.Mesh(boxGeo,markmat);q.scale.set(2.3,.04,.09);q.position.set(i%2?0:(i===0?6:-6),.02,i%2?(i===1?6:-6):0);if(i%2)q.rotation.y=Math.PI/2;marker.add(q);}
  let chosen=null,effect='burst',strength=1.5,slow=false,quality=true,takes=0,time=0,shake=0,flash=0,lastTrigger=-10,cameraTween=null,soundOn=false;
  const bursts=[],debris=[],rings=[],aircraft=[],events=[],projectiles=[],fireballs=[],scorches=[];
+ const roadDamage=createRoadDamage(scene);let lastWaveCrest=null;
+ $('viewport').dataset.mapScale=String(MAP_SCALE);$('viewport').dataset.mapSize=[CITY_MAP.width,CITY_MAP.depth].join(',');
  // A toy-like character; optional face images are processed locally and never uploaded.
  const npc={g:new THREE.Group(),v:new THREE.Vector3(),flying:false,scared:0,cooldown:0,enabled:true,name:'월요몬'};npc.g.scale.setScalar(1.8);scene.add(npc.g);
  const npcSkin=new THREE.MeshStandardMaterial({color:'#e1b493',roughness:.55}),npcSuit=new THREE.MeshStandardMaterial({color:'#35435d',roughness:.6});
@@ -134,8 +140,8 @@ function start(){
  resetNPC();
  const intro=createFirstAttack({camera,controls,npc,mouth,arms,head:()=>npcHead.parent,bubble:()=>npcBubble,label:()=>npcLabel,overlay:$('firstAttack'),dialogue:$('firstDialogue'),viewport:$('viewport')});
  $('skipIntro').onclick=()=>intro.finish();
- const characterPlay=createCharacterPlay({canvas:renderer.domElement,npc,arms,legs,mouth,suit:npcSuit,soundEnabled:()=>soundOn,onMode:enabled=>{intro.finish();controls.enabled=!enabled;cameraTween=null;for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}worldPass.scene=enabled?characterPlay.scene:scene;worldPass.camera=enabled?characterPlay.camera:camera;}});
- const facePhoto=setupFacePhoto({face:createFaceTexture(npcHead,[npcHair,...eyes,mouth]),toast,viewport:$('viewport'),onOpenChange:open=>{if(open)for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}}});
+ const characterPlay=createCharacterPlay({canvas:renderer.domElement,npc,arms,legs,mouth,suit:npcSuit,soundEnabled:()=>soundOn,onMode:enabled=>{stopCityFire();intro.finish();controls.enabled=!enabled;cameraTween=null;for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}worldPass.scene=enabled?characterPlay.scene:scene;worldPass.camera=enabled?characterPlay.camera:camera;}});
+ const facePhoto=setupFacePhoto({face:createFaceTexture(npcHead,[npcHair,...eyes,mouth]),toast,viewport:$('viewport'),onOpenChange:open=>{if(open)stopCityFire();if(open)for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}}});
  $('welcomeForm').onsubmit=e=>{e.preventDefault();const name=$('welcomeName').value.trim().slice(0,12);if(!name){$('welcomeName').setAttribute('aria-invalid','true');$('welcomeError').textContent='이름을 입력해 주세요.';$('welcomeName').focus();return;}npc.name=name;$('npcName').value=name;npcLabel=changeLabel(npcLabel,name);characterPlay.syncName();$('welcome').hidden=true;};
  $('npcApply').onclick=()=>{npc.name=$('npcName').value.trim().slice(0,12)||'월요몬';$('npcName').value=npc.name;npcLabel=changeLabel(npcLabel,npc.name);characterPlay.setSuitColor($('npcColor').value);characterPlay.syncName();toast('캐릭터 설정을 적용했어요');};
  $('npcToggle').onclick=()=>{npc.enabled=!npc.enabled;$('npcToggle').setAttribute('aria-pressed',npc.enabled);$('npcToggle').textContent=npc.enabled?'캐릭터 켜짐':'캐릭터 꺼짐';};
@@ -164,7 +170,7 @@ function start(){
  function fireball(x,z,s){const m=new THREE.Mesh(fireballGeo,fireballTemplate.clone());m.position.set(x,3,z);scene.add(m);fireballs.push({mesh:m,age:0,life:2.8,s});}
  function sparks(x,z,s){for(let i=0;i<(quality?100:45);i++){const a=rnd(0,Math.PI*2),v=rnd(18,60)*s;fire.add({x,y:rnd(1,5),z,vx:Math.cos(a)*v,vy:rnd(12,45)*s,vz:Math.sin(a)*v,life:rnd(1,3),age:0,size:rnd(.45,1.3),grow:-.6,alpha:2,shade:1,fire:true,spark:true,turn:0});}}
  function scorch(x,z,s){if(scorches.length>=30){const old=scorches.shift();scene.remove(old);old.geometry.dispose();old.material.dispose();}const m=new THREE.Mesh(new THREE.CircleGeometry(8*s,48),new THREE.MeshBasicMaterial({color:'#14181a',transparent:true,opacity:.6,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.set(x,.18,z);scene.add(m);scorches.push(m);}
- function boom(x,z,s=1){reactNPC(x,z);s*=1.35;fireball(x,z,s);sparks(x,z,s);scorch(x,z,s);emit(x,1,z,55,9*s,'fire',s*2);emit(x,2,z,35,6*s,'smoke',s*1.6);emit(x,.5,z,20,5*s,'dust',s*5);chunks(x,2,z,25,Math.min(s,2));pressure(x,z,s);const l=new THREE.PointLight('#ff9d3e',130*s,70*s,1.5);l.position.set(x,6,z);scene.add(l);bursts.push({light:l,age:0,life:.75,intensity:l.intensity});flash=Math.max(flash,.22);shake=Math.max(shake,Math.min(s,3)*1.2);playSound('boom',s);}
+ function boom(x,z,s=1){roadDamage.impact(x,z,Math.max(25,s*28));reactNPC(x,z);s*=1.35;fireball(x,z,s);sparks(x,z,s);scorch(x,z,s);emit(x,1,z,55,9*s,'fire',s*2);emit(x,2,z,35,6*s,'smoke',s*1.6);emit(x,.5,z,20,5*s,'dust',s*5);chunks(x,2,z,25,Math.min(s,2));pressure(x,z,s);const l=new THREE.PointLight('#ff9d3e',130*s,70*s,1.5);l.position.set(x,6,z);scene.add(l);bursts.push({light:l,age:0,life:.75,intensity:l.intensity});flash=Math.max(flash,.22);shake=Math.max(shake,Math.min(s,3)*1.2);playSound('boom',s);}
  function nearest(x,z){return buildings.filter(b=>!b.down&&!b.fall).sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z))[0];}
 
  function schedule(delay,fn){events.push({at:time+delay,fn});}
@@ -194,18 +200,20 @@ function start(){
   if(t>=1){shatter(b,{x:b.x,z:b.z-50},q.s*.55,true);b.sweeping=false;swept.splice(i,1);}
  }}
 
+ const nuclearCloud=createNuclearCloud(scene);
+ let nuclearBusyUntil=0,nuclearFlash=null;
  function nuclearVFX(x,z,s){
-  boom(x,z,s*2.7);flash=.94;shake=3.1;
-  emit(x,7,z,65,14*s,'fire',s,2.1);emit(x,2,z,65,9*s,'dust',9*s,1.7);
-  for(let l=0;l<10;l++)schedule(.12+l*.1,()=>emit(x,6+l*6.2*s,z,7,7*s,'cloud',.65,2.4));
-  // A rising stem and rounded, expanding crown form a purely cinematic mushroom cloud.
-  for(let band=0;band<4;band++)schedule(.6+band*.28,()=>{
-   const count=band===3?10:18,radius=(band===3?8:15+band*7)*s,height=(56+(band===3?18:band*4))*s;
-   for(let i=0;i<count;i++){const a=i/count*Math.PI*2;emit(x+Math.cos(a)*radius,height+rnd(-2,2)*s,z+Math.sin(a)*radius,3,(band===3?13:11)*s,'cloud',.45,2.2);if(band===0&&i%2===0)emit(x+Math.cos(a)*radius,height-7*s,z+Math.sin(a)*radius,2,8*s,'fire',.3,2);}
-  });
-  for(let i=0;i<4;i++)schedule(.2+i*.22,()=>pressure(x,z,s*(1.4+i*.6)));
-  for(const b of buildings){const d=Math.hypot(b.x-x,b.z-z);if(d<100*s)schedule(.25+d/120,()=>shatter(b,{x,z},s));}
-  toast('충격파 · 버섯구름');
+  const coverage=nuclearCoverage(buildings,x,z);
+  stopCityFire();cityFire.reset();reactNPC(x,z);playSound('boom',1.5);scorch(x,z,18);flash=0;shake=7;
+  const center=new THREE.Vector3(x,4,z).project(camera);nuclearFlash={age:0,x:clamp((center.x*.5+.5)*100,0,100),y:clamp((-center.y*.5+.5)*100,0,100)};
+  nuclearCloud.start(x,z,coverage.radius,s);
+  for(let i=1;i<=8;i++)schedule(NUCLEAR_TIMING.shockStart+(coverage.duration-NUCLEAR_TIMING.shockStart)*i/8,()=>roadDamage.impact(x,z,coverage.radius*i/8));
+  emit(x,8,z,80,50,'fire',5,2.5);emit(x,2,z,75,30,'dust',25,2);
+  for(let i=0;i<7;i++)schedule(NUCLEAR_TIMING.cloudStart+i*.32,()=>{emit(x,25+i*30,z,12,26,'cloud',.8,2);});
+  for(const {building,delay} of coverage.hits)schedule(delay,()=>shatter(building,{x,z},1.6));
+  for(let i=0;i<3;i++)schedule(.4+i*.8,()=>playSound('rumble',1.5));
+  $('viewport').dataset.nuclearTargets=String(coverage.hits.length);$('viewport').dataset.nuclearRadius=coverage.radius.toFixed(1);
+  toast('도시 전체 · 대형 충격파');
  }
  function dropScene(x,z,s){
   const g=new THREE.Group(),body=new THREE.Mesh(new THREE.CapsuleGeometry(.85,4,5,10),mat('#777c7d',.3,.6));body.userData.ownGeometry=true;body.userData.ownMaterial=true;g.add(body);
@@ -234,16 +242,16 @@ function start(){
  }
  let audio;
  function playSound(type,s=1){if(!soundOn)return;try{audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();const duration=type==='rumble'?2.5:1.4;const buffer=audio.createBuffer(1,Math.floor(audio.sampleRate*duration),audio.sampleRate);const a=buffer.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=(Math.random()*2-1)*Math.pow(1-i/a.length,2);const src=audio.createBufferSource();src.buffer=buffer;const f=audio.createBiquadFilter();f.type='lowpass';f.frequency.value=type==='rumble'?140:650;const gain=audio.createGain();gain.gain.value=.22*Math.min(s,1.5);src.connect(f).connect(gain).connect(audio.destination);src.start();src.onended=()=>{src.disconnect();f.disconnect();gain.disconnect();};const osc=audio.createOscillator(),og=audio.createGain();osc.frequency.setValueAtTime(70,audio.currentTime);osc.frequency.exponentialRampToValueAtTime(25,audio.currentTime+.5);og.gain.setValueAtTime(.12,audio.currentTime);og.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.7);osc.connect(og).connect(audio.destination);osc.start();osc.stop(audio.currentTime+.75);osc.onended=()=>{osc.disconnect();og.disconnect();};}catch{}}
- const descriptions={burst:['미사일','한 발씩 날아와 건물을 조금씩 파손'],wave:['핵폭발','낙하 → 섬광 → 충격파 → 버섯구름'],flyby:['비행기','엔진음과 함께 차례로 무너지는 층'],heli:['헬기','로터 소리 · 연속 타격 · 점진적 파손'],disaster:['자연재해','거대한 쓰나미가 천천히 도시를 쓸어가는 장면']};
- function selectEffect(name){effect=name;for(const b of document.querySelectorAll('[data-effect]')){const yes=b.dataset.effect===name;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes);}[$('effectName').textContent,$('effectDescription').textContent]=descriptions[name];}
- function trigger(){if(!$('welcome').hidden||intro.active||time-lastTrigger<.35)return;if(effect==='disaster'&&disasters.active){toast('쓰나미가 지나가는 중이에요');return;}document.body.classList.add('has-played');lastTrigger=time;takes++;$('takes').textContent=String(takes).padStart(2,'0');const{x,z}=marker.position,target=chosen&&!chosen.down&&!chosen.sweeping?chosen:null;let threat;
+ const descriptions={burst:['미사일','한 발씩 날아와 건물을 조금씩 파손'],wave:['핵폭발','도시 전체 충격파 · 초대형 버섯구름'],flyby:['비행기','엔진음과 함께 차례로 무너지는 층'],heli:['헬기','로터 소리 · 연속 타격 · 점진적 파손'],disaster:['자연재해','거대한 쓰나미가 천천히 도시를 쓸어가는 장면'],fire:['화염방사','건물을 꾹 누르는 동안 분사 · 떼면 멈춤']};
+ function selectEffect(name){stopCityFire();effect=name;document.querySelector('.direct-hint').textContent=name==='fire'?'건물을 꾹 눌러 화염방사':'건물을 누르면 바로 시작';for(const b of document.querySelectorAll('[data-effect]')){const yes=b.dataset.effect===name;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes);}[$('effectName').textContent,$('effectDescription').textContent]=descriptions[name];}
+ function trigger(){if(effect==='fire')return;if(effect==='wave'&&time<nuclearBusyUntil){toast('핵폭발이 진행 중이에요');return;}if(!$('welcome').hidden||intro.active||time-lastTrigger<.35)return;if(effect==='disaster'&&disasters.active){toast('쓰나미가 지나가는 중이에요');return;}document.body.classList.add('has-played');lastTrigger=time;takes++;$('takes').textContent=String(takes).padStart(2,'0');const{x,z}=marker.position,target=chosen&&!chosen.down&&!chosen.sweeping?chosen:null;let threat;
   if(effect==='burst')threat=missileScene(x,z,strength,target);
-  if(effect==='wave')threat=dropScene(x,z,strength);
+  if(effect==='wave'){nuclearBusyUntil=time+24;threat=dropScene(x,z,strength);}
   if(effect==='flyby')threat=flying('jet',x,z,strength,target);if(effect==='heli')threat=flying('heli',x,z,strength,target);
   if(effect==='disaster')threat=disasters.start(0,0,strength,target);
   let exit=camera.position.clone(),exitTarget=controls.target.clone();
-  if(effect==='wave'){exit.set(x+195,250,z+320);exitTarget.set(x,65,z);}
-  if(effect==='disaster'){exit.set(mobile?235:300,mobile?310:250,mobile?440:390);exitTarget.set(0,45,0);}
+  if(effect==='wave'){const distance=Math.max(1450,Math.min(2100,1350/Math.sqrt(camera.aspect)));exitTarget.set(x*.35,340,z*.35);exit.copy(exitTarget).add(new THREE.Vector3(.35,.5,.8).normalize().multiplyScalar(distance));}
+  if(effect==='disaster'){exit.set(mobile?350:450,mobile?510:380,mobile?720:590);exitTarget.set(0,45,0);}
   cameraTween=null;
   if(threat&&!intro.played)intro.start(threat.position,exit,exitTarget);
   else if(effect==='wave'||effect==='disaster')cameraTween={from:camera.position.clone(),to:exit,targetFrom:controls.target.clone(),targetTo:exitTarget,t:0};
@@ -251,10 +259,33 @@ function start(){
  }
 
  function disposeAircraft(a){a.voice?.stop();scene.remove(a.g);a.g.traverse(o=>{if(o.userData.ownGeometry)o.geometry.dispose();});}
- function reset(){intro.reset();cameraTween=null;disasters.reset();damage.reset();swept.length=0;resetNPC();document.body.classList.remove('has-played');for(const f of fireballs){scene.remove(f.mesh);f.mesh.material.dispose();}fireballs.length=0;for(const m of scorches){scene.remove(m);m.geometry.dispose();m.material.dispose();}scorches.length=0;for(const p of fragmentPools){p.p=[];p.mesh.count=0;}events.length=0;projectiles.forEach(disposeProjectile);projectiles.length=0;smoke.clear();fire.clear();for(const d of debris)scene.remove(d.mesh);debris.length=0;for(const r of rings){scene.remove(r.mesh);r.mesh.geometry.dispose();r.mesh.material.dispose();}rings.length=0;for(const b of bursts)scene.remove(b.light);bursts.length=0;aircraft.forEach(disposeAircraft);aircraft.length=0;for(const b of buildings){b.group.position.set(b.x,.3,b.z);b.group.rotation.set(0,0,0);b.group.scale.set(1,b.baseScale||1,1);b.group.visible=true;b.down=false;b.fall=null;b.sweeping=false;}shake=flash=0;lastTrigger=-10;toast('도시를 복원했어요');}
+ function reset(){roadDamage.reset();lastWaveCrest=null;stopCityFire();cityFire.reset();nuclearCloud.reset();nuclearBusyUntil=0;nuclearFlash=null;$('flash').style.clipPath='';$('viewport').dataset.nuclearTargets='0';intro.reset();cameraTween=null;disasters.reset();damage.reset();swept.length=0;resetNPC();document.body.classList.remove('has-played');for(const f of fireballs){scene.remove(f.mesh);f.mesh.material.dispose();}fireballs.length=0;for(const m of scorches){scene.remove(m);m.geometry.dispose();m.material.dispose();}scorches.length=0;for(const p of fragmentPools){p.p=[];p.mesh.count=0;}events.length=0;projectiles.forEach(disposeProjectile);projectiles.length=0;smoke.clear();fire.clear();for(const d of debris)scene.remove(d.mesh);debris.length=0;for(const r of rings){scene.remove(r.mesh);r.mesh.geometry.dispose();r.mesh.material.dispose();}rings.length=0;for(const b of bursts)scene.remove(b.light);bursts.length=0;aircraft.forEach(disposeAircraft);aircraft.length=0;for(const b of buildings){b.group.position.set(b.x,.3,b.z);b.group.rotation.set(0,0,0);b.group.scale.set(1,b.baseScale||1,1);b.group.visible=true;b.down=false;b.fall=null;b.sweeping=false;}shake=flash=0;lastTrigger=-10;toast('도시를 복원했어요');}
+ const cityFire=createCityFire({scene,camera,damage,pixelHeight:()=>innerHeight*renderer.getPixelRatio()});
+ let flamePointer=null,flameKeyboard=false;
  const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();let down=null;
+ function stopCityFire(){
+  cityFire.stop();const id=flamePointer;flamePointer=null;flameKeyboard=false;
+  if(id!==null&&renderer.domElement.hasPointerCapture(id))renderer.domElement.releasePointerCapture(id);
+  if(!characterPlay.active&&!intro.active)controls.enabled=true;
+  $('viewport').dataset.flameHeld='false';
+ }
+ function aimFire(e){
+  const rect=renderer.domElement.getBoundingClientRect();mouse.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(mouse,camera);
+  const hit=ray.intersectObjects(targets).find(h=>{const b=h.object.userData.building;return b&&!b.down&&!b.sweeping&&h.point.y<=damage.height(b)+.9;});
+  if(hit){chosen=hit.object.userData.building;marker.position.set(chosen.x,.7,chosen.z);cityFire.aim(chosen,hit.point);document.body.classList.add('has-played');}
+  else cityFire.stop();
+ }
+ renderer.domElement.addEventListener('pointerdown',e=>{
+  if(effect!=='fire'||characterPlay.active||intro.active||!$('welcome').hidden||facePhoto.open)return;
+  e.preventDefault();e.stopImmediatePropagation();if(e.button!==0||!e.isPrimary){stopCityFire();return;}
+  down=null;flamePointer=e.pointerId;cameraTween=null;controls.enabled=false;renderer.domElement.setPointerCapture(e.pointerId);aimFire(e);
+ },{capture:true});
+ renderer.domElement.addEventListener('pointermove',e=>{if(e.pointerId!==flamePointer)return;e.preventDefault();e.stopImmediatePropagation();aimFire(e);},{capture:true});
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])renderer.domElement.addEventListener(event,e=>{if(e.pointerId!==flamePointer)return;e.stopImmediatePropagation();stopCityFire();},{capture:true});
+ addEventListener('blur',stopCityFire);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCityFire();});
+ document.addEventListener('keyup',e=>{if(e.code==='Space'&&flameKeyboard)stopCityFire();});
  renderer.domElement.addEventListener('pointerdown',e=>{if(characterPlay.active||intro.active){down=null;return;}down={x:e.clientX,y:e.clientY,t:performance.now()};cameraTween=null;});
- renderer.domElement.addEventListener('pointerup',e=>{if(characterPlay.active||intro.active){down=null;return;}if(!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>7||performance.now()-down.t>500)return;mouse.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);ray.setFromCamera(mouse,camera);const hit=ray.intersectObjects(targets).find(h=>{const b=h.object.userData.building;return !b||(!b.down&&!b.sweeping&&h.point.y<=damage.height(b)+.9);});if(hit){chosen=hit.object.userData.building||null;marker.position.set(chosen?chosen.x:clamp(hit.point.x,-345,345),.7,chosen?chosen.z:clamp(hit.point.z,-240,240));marker.scale.setScalar(chosen?Math.max(chosen.w,chosen.d)/9:1);trigger();}down=null;});
+ renderer.domElement.addEventListener('pointerup',e=>{if(characterPlay.active||intro.active){down=null;return;}if(!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>7||performance.now()-down.t>500)return;mouse.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);ray.setFromCamera(mouse,camera);const hit=ray.intersectObjects(targets).find(h=>{const b=h.object.userData.building;return !b||(!b.down&&!b.sweeping&&h.point.y<=damage.height(b)+.9);});if(hit){chosen=hit.object.userData.building||null;marker.position.set(chosen?chosen.x:clamp(hit.point.x,-CITY_MAP.halfWidth,CITY_MAP.halfWidth),.7,chosen?chosen.z:clamp(hit.point.z,-CITY_MAP.halfDepth,CITY_MAP.halfDepth));marker.scale.setScalar(chosen?Math.max(chosen.w,chosen.d)/9:1);trigger();}down=null;});
  for(const b of document.querySelectorAll('[data-effect]'))b.onclick=()=>selectEffect(b.dataset.effect);
  $('trigger').onclick=trigger;$('reset').onclick=reset;
  $('panelToggle').onclick=()=>{const panel=document.querySelector('.right-panel');const open=panel.classList.toggle('expanded');$('panelToggle').setAttribute('aria-expanded',open);};
@@ -266,11 +297,11 @@ function start(){
  $('sound').onclick=()=>{soundOn=!soundOn;$('sound').setAttribute('aria-pressed',soundOn);$('sound').textContent=soundOn?'소리 켜짐':'소리 꺼짐';if(!soundOn)for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}if(soundOn){audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume();toast('효과음을 켰어요');}};
  function cinema(yes){document.body.classList.toggle('cinema',yes);$('returnUI').hidden=!yes;if(characterPlay.active)characterPlay.resize();}
  $('clean').onclick=()=>cinema(true);$('returnUI').onclick=()=>cinema(false);
- const views={orbit:[[focus.x+openingOffset.x,focus.y+openingOffset.y,focus.z+openingOffset.z],[focus.x,focus.y,focus.z]],street:[[210,9,10],[-150,24,0]],aerial:[[0,340,65],[0,0,0]]};
+ const views={orbit:[[focus.x+openingOffset.x,focus.y+openingOffset.y,focus.z+openingOffset.z],[focus.x,focus.y,focus.z]],street:[[210,9,10],[-150,24,0]],aerial:[[0,560,95],[0,0,0]]};
  for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{const v=views[b.dataset.view];cameraTween={from:camera.position.clone(),to:new THREE.Vector3(...v[0]),targetFrom:controls.target.clone(),targetTo:new THREE.Vector3(...v[1]),t:0};for(const o of document.querySelectorAll('[data-view]'))o.setAttribute('aria-pressed',o===b);};
  $('quality').onclick=()=>{quality=!quality;renderer.setPixelRatio(quality?Math.min(devicePixelRatio,mobile?1.25:1.6):1);sun.castShadow=quality;renderer.shadowMap.needsUpdate=true;bloom.enabled=quality;$('quality').textContent=quality?'화질 · 높음':'화질 · 가볍게';$('qualityLabel').textContent=quality?'HIGH':'LITE';resize();};
  $('capture').onclick=()=>{composer.render();const link=document.createElement('a');link.download='CITYFRAME-'+Date.now()+'.png';link.href=renderer.domElement.toDataURL('image/png');link.click();toast('현재 장면을 PNG로 저장했어요');};
- document.addEventListener('keydown',e=>{if(facePhoto.open||!$('welcome').hidden)return;if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(intro.active){if(e.key==='Escape')intro.finish();return;}if(e.key==='Escape'&&document.body.classList.contains('cinema')){cinema(false);return;}if(characterPlay.active){characterPlay.key(e);return;}if(e.code==='Space'){e.preventDefault();trigger();}if(e.key.toLowerCase()==='r')reset();if(e.key==='Escape')cinema(false);if(/[1-5]/.test(e.key)&&e.key.length===1)selectEffect(Object.keys(descriptions)[Number(e.key)-1]);});
+ document.addEventListener('keydown',e=>{if(facePhoto.open||!$('welcome').hidden)return;if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(intro.active){if(e.key==='Escape')intro.finish();return;}if(e.key==='Escape'&&document.body.classList.contains('cinema')){cinema(false);return;}if(characterPlay.active){characterPlay.key(e);return;}if(e.code==='Space'){e.preventDefault();if(effect==='fire'){if(!flameKeyboard){const b=chosen&&!chosen.down?chosen:nearest(marker.position.x,marker.position.z);if(b){flameKeyboard=true;controls.enabled=false;cityFire.aim(b,new THREE.Vector3(b.x,damage.height(b)*.5,b.z+b.d*.51));}}}else trigger();}if(e.key.toLowerCase()==='r')reset();if(e.key==='Escape')cinema(false);if(/[1-6]/.test(e.key)&&e.key.length===1)selectEffect(Object.keys(descriptions)[Number(e.key)-1]);});
  function resize(){if(characterPlay.active)characterPlay.resize();camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);for(const p of [smoke,fire])p.material.uniforms.px.value=innerHeight*renderer.getPixelRatio()*.9;}
  addEventListener('resize',resize);let last=performance.now(),frame=0,shakeOffset=new THREE.Vector3();
  document.addEventListener('visibilitychange',()=>{last=performance.now();if(document.hidden&&audio?.state==='running')audio.suspend();else if(!document.hidden&&soundOn)audio?.resume();});
@@ -279,7 +310,7 @@ function start(){
   camera.position.sub(shakeOffset);shakeOffset.set(0,0,0);
   if(cameraTween){const c=cameraTween;c.t=Math.min(c.t+realDt,1);const p=c.t*c.t*(3-2*c.t);camera.position.lerpVectors(c.from,c.to,p);controls.target.lerpVectors(c.targetFrom,c.targetTo,p);if(c.t===1)cameraTween=null;}if(!intro.active)controls.update(realDt);
   for(let i=events.length-1;i>=0;i--)if(time>=events[i].at){const e=events.splice(i,1)[0];e.fn();}
-  animateNPC(dt);damage.update(dt);disasters.update(dt);updateSwept(dt);updateFragments(dt);for(let i=fireballs.length-1;i>=0;i--){const f=fireballs[i];f.age+=dt;const t=f.age/f.life;f.mesh.scale.setScalar((2+Math.sin(Math.min(t*1.8,1)*Math.PI*.5)*5)*f.s);f.mesh.position.y=3+t*7*f.s;f.mesh.material.uniforms.age.value=f.age;f.mesh.material.uniforms.fade.value=Math.max(0,1-t*t);if(t>=1){scene.remove(f.mesh);f.mesh.material.dispose();fireballs.splice(i,1);}}
+  animateNPC(dt);cityFire.update(dt);nuclearCloud.update(dt);scene.fog.density=lerp(scene.fog.density,nuclearCloud.active?.00004:.00018,1-Math.exp(-realDt*2));$('viewport').dataset.flameHeld=String(cityFire.holding);$('viewport').dataset.burningBuildings=String(cityFire.burning);$('viewport').dataset.nuclearActive=String(nuclearCloud.active);$('viewport').dataset.buildingCount=String(buildings.length);damage.update(dt);disasters.update(dt);if(disasters.crest!==null){roadDamage.wave(lastWaveCrest,disasters.crest);lastWaveCrest=disasters.crest;}else lastWaveCrest=null;updateSwept(dt);updateFragments(dt);for(let i=fireballs.length-1;i>=0;i--){const f=fireballs[i];f.age+=dt;const t=f.age/f.life;f.mesh.scale.setScalar((2+Math.sin(Math.min(t*1.8,1)*Math.PI*.5)*5)*f.s);f.mesh.position.y=3+t*7*f.s;f.mesh.material.uniforms.age.value=f.age;f.mesh.material.uniforms.fade.value=Math.max(0,1-t*t);if(t>=1){scene.remove(f.mesh);f.mesh.material.dispose();fireballs.splice(i,1);}}
   for(let i=projectiles.length-1;i>=0;i--){const p=projectiles[i];p.age+=dt;const t=clamp(p.age/p.life,0,1);if(soundOn){try{audio??=new (window.AudioContext||window.webkitAudioContext)();p.voice??=createProjectileVoice(audio,p.kind==='missile'?'missile':'nuclear');p.voice.update(p.age,p.life);}catch{}}
    if(p.kind==='missile'){
     p.g.position.lerpVectors(p.from,p.end,t*t);p.trail+=dt;if(p.trail>.045){p.trail=0;emit(p.g.position.x,p.g.position.y,p.g.position.z,2,1.6,'smoke',.2,.45);}
@@ -290,11 +321,11 @@ function start(){
   for(let i=rings.length-1;i>=0;i--){const r=rings[i];r.age+=dt;const p=r.age/r.life;r.mesh.scale.setScalar(1+p*55*r.s);r.mesh.material.opacity=(1-p)*.35;if(p>=1){scene.remove(r.mesh);r.mesh.geometry.dispose();r.mesh.material.dispose();rings.splice(i,1);}}
   for(let i=debris.length-1;i>=0;i--){const d=debris[i];d.age+=dt;d.v.y-=28*dt;d.mesh.position.addScaledVector(d.v,dt);d.mesh.rotation.x+=d.rot.x*dt;d.mesh.rotation.y+=d.rot.y*dt;d.mesh.rotation.z+=d.rot.z*dt;const floor=d.heavy?Math.max(.4,d.mesh.scale.y*.3):.3;if(d.mesh.position.y<floor){d.mesh.position.y=floor;d.v.y=Math.abs(d.v.y)*.24;d.v.x*=.75;d.v.z*=.75;d.rot.multiplyScalar(.7);}if(d.age>d.life-1)d.mesh.scale.multiplyScalar(Math.exp(-dt*2.7));if(d.age>d.life){scene.remove(d.mesh);debris.splice(i,1);}}
   for(let i=aircraft.length-1;i>=0;i--){const a=aircraft[i];a.age+=dt;const t=a.age;if(soundOn){try{audio??=new (window.AudioContext||window.webkitAudioContext)();a.voice??=createAircraftVoice(audio,a.kind);a.voice.update(t,a.life);}catch{}}if(a.kind==='jet'){a.g.position.set(a.x-140+t*52,92+Math.sin(t)*2,a.z-80+t*25);a.g.rotation.z=Math.sin(t*.7)*.12;}else{const p=Math.min(t/3,1);a.g.position.set(lerp(a.x-100,a.x-12,p)+Math.sin(t)*3,65+Math.sin(t*1.7)*1.2,a.z-45+Math.sin(t*.7)*5);a.g.rotation.z=Math.sin(t)*.03;a.rotor.rotation.y+=dt*48;if(t>7)a.g.position.x+=(t-7)**2*16;}if(a.introFrom&&t<1.7)a.g.position.lerpVectors(a.introFrom,a.g.position,Math.min(1,t/1.7));if(t>a.life){disposeAircraft(a);aircraft.splice(i,1);}}
-  smoke.update(dt);fire.update(dt);for(const c of traffic){c.g.position.x+=dt*c.speed*c.dir;if(c.g.position.x>355)c.g.position.x=-355;if(c.g.position.x< -355)c.g.position.x=355;}
+  smoke.update(dt);fire.update(dt);for(const c of traffic){c.g.position.x+=dt*c.speed*c.dir;if(c.g.position.x>CITY_MAP.halfWidth)c.g.position.x=-CITY_MAP.halfWidth;if(c.g.position.x< -CITY_MAP.halfWidth)c.g.position.x=CITY_MAP.halfWidth;}
 
   intro.update(realDt);ring.rotation.z=time*.15;markmat.opacity=.55+Math.sin(time*2)*.18;
-  if(shake>.01){shake*=Math.exp(-dt*2.5);shakeOffset.set(Math.sin(now*.063)*shake*.35,Math.sin(now*.079)*shake*.22,Math.cos(now*.071)*shake*.24);camera.position.add(shakeOffset);}flash*=Math.exp(-realDt*3.2);$('flash').style.opacity=flash.toFixed(3);
-  if(frame%15===0){$('viewport').dataset.drawCalls=String(renderer.info.render.calls);$('clock').textContent=String(Math.floor(time/60)).padStart(2,'0')+':'+String(Math.floor(time%60)).padStart(2,'0');$('viewport').dataset.activeParticles=String(smoke.p.length+fire.p.length);$('viewport').dataset.collapsed=String(buildings.filter(b=>b.down).length);$('viewport').dataset.fragments=String(fragmentPools.reduce((n,p)=>n+p.p.length,0));
+  if(shake>.01){shake*=Math.exp(-dt*2.5);shakeOffset.set(Math.sin(now*.063)*shake*.35,Math.sin(now*.079)*shake*.22,Math.cos(now*.071)*shake*.24);camera.position.add(shakeOffset);}flash*=Math.exp(-realDt*3.2);if(nuclearFlash){nuclearFlash.age+=realDt;const f=nuclearFlashEnvelope(nuclearFlash.age);$('flash').style.clipPath=`circle(${f.radius*150}vmax at ${nuclearFlash.x}% ${nuclearFlash.y}%)`;$('flash').style.opacity=f.opacity.toFixed(3);if(!f.active){nuclearFlash=null;$('flash').style.clipPath='';}}else $('flash').style.opacity=flash.toFixed(3);
+  if(frame%15===0){$('viewport').dataset.roadDamage=String(roadDamage.count);$('viewport').dataset.drawCalls=String(renderer.info.render.calls);$('clock').textContent=String(Math.floor(time/60)).padStart(2,'0')+':'+String(Math.floor(time%60)).padStart(2,'0');$('viewport').dataset.activeParticles=String(smoke.p.length+fire.p.length);$('viewport').dataset.collapsed=String(buildings.filter(b=>b.down).length);$('viewport').dataset.fragments=String(fragmentPools.reduce((n,p)=>n+p.p.length,0));
    $('viewport').dataset.damaged=String(buildings.filter(b=>b.damage&&!b.down).length);
    $('viewport').dataset.damageHits=String(buildings.reduce((n,b)=>n+(b.damage?.hits||0),0));
    $('viewport').dataset.selectedHeight=chosen?damage.height(chosen).toFixed(2):'';
