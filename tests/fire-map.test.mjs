@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {createCityFire,createFireParticles,burnEnvelope} from '../src/fire-effects.js';
-import {nuclearCoverage,createNuclearCloud,nuclearFlashEnvelope} from '../src/nuclear-scene.js';
+import {createCityFire,createFireParticles,burnEnvelope,createHeldBurn,createSootCoating} from '../src/fire-effects.js';
+import {nuclearCoverage,createNuclearCloud,nuclearFlashEnvelope,NUCLEAR_TIMING} from '../src/nuclear-scene.js';
 import {CITY_MAP,PARCEL_EDGES,BACK_ROWS} from '../src/city-layout.js';
 import {TSUNAMI,waveReachesBuilding} from '../src/natural-disasters.js';
 import {createRoadDamage} from '../src/road-damage.js';
@@ -12,7 +12,23 @@ test('character fire ends with zero soot, including time skipped past the end',(
  assert.equal(burnEnvelope(3.5).flame,0);
  assert.ok(burnEnvelope(4).soot>0);
  assert.deepEqual(burnEnvelope(5.6),{flame:0,soot:0,active:false});
- for(let t=0;t<6;t+=.03){const f=burnEnvelope(t);assert.ok(f.soot>=0&&f.soot<=.85);assert.ok(f.flame>=0&&f.flame<=1);}
+ for(let t=0;t<6;t+=.03){const f=burnEnvelope(t);assert.ok(f.soot>=0&&f.soot<=1);assert.ok(f.flame>=0&&f.flame<=1);}
+});
+test('holding flame keeps full-body soot; release, water and mode reset restore the toy',()=>{
+ const burn=createHeldBurn();burn.start();let state;
+ for(let i=0;i<600;i++)state=burn.update(1/60);
+ assert.equal(burn.held,true);assert.equal(state.flame,1);assert.equal(state.soot,1);
+ burn.stop();assert.equal(burn.held,false);assert.ok(burn.update(.5).active);
+ assert.deepEqual(burn.update(6),{flame:0,soot:0,active:false});
+ burn.start();burn.update(1);burn.stop();burn.start();assert.equal(burn.update(1).soot,1);
+ burn.reset();assert.equal(burn.held,false);assert.equal(burn.active,false);
+ const root=new THREE.Group(),seat=new THREE.Group(),coating=createSootCoating();
+ const materials=[new THREE.MeshStandardMaterial({color:'#eeeeee',roughness:.3,metalness:.4}),new THREE.MeshBasicMaterial({color:'#ffffff',map:new THREE.Texture()}),new THREE.MeshStandardMaterial({color:'#35435d'})];
+ const originals=materials.map(m=>m.color.clone()),map=materials[1].map;
+ materials.forEach((m,i)=>(i===2?seat:root).add(new THREE.Mesh(new THREE.BoxGeometry(),m)));
+ coating.capture(root,seat);coating.apply(1);coating.capture(root,seat);coating.apply(.5);coating.apply(1);
+ assert.ok(materials.every(m=>m.color.toArray().every((v,i)=>Math.abs(v-new THREE.Color('#151719').toArray()[i])<1e-12)));assert.equal(materials[0].metalness,0);
+ coating.clear();assert.ok(materials.every((m,i)=>m.color.equals(originals[i])));assert.equal(materials[1].map,map);assert.equal(materials[0].metalness,.4);
 });
 test('fire release stops the stream immediately; residual flames expire and reset clears all particles',()=>{
  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(43),hits=[];
@@ -79,4 +95,12 @@ test('successive nuclear attacks coexist, remain bounded and cover already destr
  const parcels=[{x:-500,z:-250,w:30,d:30},{x:500,z:250,w:30,d:30}];
  const radius=nuclearCoverage(parcels,-500,-250).radius;parcels.forEach(b=>b.down=true);
  const repeat=nuclearCoverage(parcels,-500,-250);assert.equal(repeat.radius,radius);assert.equal(repeat.hits.length,0);
+});
+test('mushroom reaches full size then disappears after three seconds without cutting off the distant shockfront',()=>{
+ const scene=new THREE.Scene(),cloud=createNuclearCloud(scene);cloud.start(0,0,1500);
+ const mushroom=scene.children[0].children[0];cloud.update(NUCLEAR_TIMING.cloudStart+.7);
+ assert.equal(mushroom.visible,true);assert.ok(mushroom.material.opacity>.9);
+ const matrix=new THREE.Matrix4();mushroom.getMatrixAt(100,matrix);const size=new THREE.Vector3(),position=new THREE.Vector3(),rotation=new THREE.Quaternion();matrix.decompose(position,rotation,size);
+ assert.ok(size.x>60);cloud.update(2.31);assert.equal(mushroom.visible,false);assert.equal(cloud.active,true);
+ cloud.update(2);assert.equal(cloud.active,false);assert.equal(scene.children.length,0);
 });

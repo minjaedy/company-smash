@@ -28,13 +28,13 @@ export function createFireParticles(scene,{capacity=600}={}){
    add(p,new THREE.Vector3((Math.random()-.5)*width,height*(smoke?.45:.65),(Math.random()-.5)*width),width*(smoke?2.1:1.5),smoke?1.8:.75+Math.random()*.45,smoke);
   }
  }
- function stream(from,to,amount=10){
+ function stream(from,to,amount=10,scale=1){
   // Sample the entire stream so short taps still show a connected jet.
   const direction=to.clone().sub(from),length=direction.length();
   for(let i=0;i<amount;i++){
-   const t=Math.random(),spread=.3+t*2.3;
+   const t=Math.random(),spread=(.3+t*2.3)*scale;
    const p=from.clone().addScaledVector(direction,t).add(new THREE.Vector3((Math.random()-.5)*spread,(Math.random()-.5)*spread,(Math.random()-.5)*spread));
-   add(p,direction.clone().normalize().multiplyScalar(Math.min(90,length*2)),1.5+t*6,.08+(1-t)*.25);
+   add(p,direction.clone().normalize().multiplyScalar(Math.min(90,length*2)),(1.5+t*6)*scale,.08+(1-t)*.25);
   }
  }
  function update(dt,camera,pixelHeight=800){
@@ -52,7 +52,21 @@ export function createFireParticles(scene,{capacity=600}={}){
 
 export function burnEnvelope(age){
  if(age<0||age>=5.5)return {flame:0,soot:0,active:false};
- return {flame:age<2.8?Math.min(1,age/.18):Math.max(0,1-(age-2.8)/.6),soot:age<2.8?Math.min(.85,age*.5):.85*THREE.MathUtils.clamp(1-(age-3.4)/2.1,0,1),active:true};
+ return {flame:age<2.8?Math.min(1,age/.18):Math.max(0,1-(age-2.8)/.6),soot:age<2.8?Math.min(1,age):THREE.MathUtils.clamp(1-(age-3.4)/2.1,0,1),active:true};
+}
+
+export function createHeldBurn(){
+ let age=6,held=false;
+ return {start(){if(!held){age=age>=5.5?0:Math.min(age,1.8);held=true;}},stop(){held=false;},reset(){held=false;age=6;},
+  update(dt){age=held?Math.min(1.8,age+dt):age+dt;return burnEnvelope(age);},get held(){return held;},get age(){return age;},get active(){return burnEnvelope(age).active;}};
+}
+
+// Tint the whole toy, including a photo decal and seated legs; restore exact colors.
+export function createSootCoating(){
+ const originals=new Map(),charcoal=new THREE.Color('#151719');
+ return {capture(...roots){for(const root of roots)root.traverse(o=>{if(!o.isMesh)return;for(const m of Array.isArray(o.material)?o.material:[o.material])if(m?.color&&!originals.has(m))originals.set(m,{color:m.color.clone(),roughness:m.roughness,metalness:m.metalness});});},
+  apply(amount){for(const [m,o] of originals){m.color.copy(o.color).lerp(charcoal,amount);if(o.roughness!==undefined)m.roughness=THREE.MathUtils.lerp(o.roughness,1,amount);if(o.metalness!==undefined)m.metalness=o.metalness*(1-amount);}},
+  clear(){for(const [m,o] of originals){m.color.copy(o.color);if(o.roughness!==undefined)m.roughness=o.roughness;if(o.metalness!==undefined)m.metalness=o.metalness;}originals.clear();}};
 }
 
 // Retain at most eight recently ignited buildings; releasing stops the jet immediately.

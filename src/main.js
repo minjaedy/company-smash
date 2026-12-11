@@ -4,6 +4,8 @@ import {setupFacePhoto} from './face-photo.js';
 import {createBuildingDamage} from './building-damage.js';
 import {createAircraftVoice} from './aircraft-audio.js';
 import {createProjectileVoice} from './flight-audio.js';
+import {createNuclearAudio} from './nuclear-audio.js';
+import {createFallingBomb} from './falling-bomb.js';
 import {createNaturalDisasters} from './natural-disasters.js';
 import {MAP_SCALE,CITY_MAP,CROSS_STREETS,ALLEY_STREETS,PARCEL_EDGES,BACK_STREETS,BACK_ROWS} from './city-layout.js';
 import {createRoadDamage} from './road-damage.js';
@@ -140,8 +142,8 @@ function start(){
  resetNPC();
  const intro=createFirstAttack({camera,controls,npc,mouth,arms,head:()=>npcHead.parent,bubble:()=>npcBubble,label:()=>npcLabel,overlay:$('firstAttack'),dialogue:$('firstDialogue'),viewport:$('viewport')});
  $('skipIntro').onclick=()=>intro.finish();
- const characterPlay=createCharacterPlay({canvas:renderer.domElement,npc,arms,legs,mouth,suit:npcSuit,soundEnabled:()=>soundOn,onMode:enabled=>{stopCityFire();intro.finish();controls.enabled=!enabled;cameraTween=null;for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}worldPass.scene=enabled?characterPlay.scene:scene;worldPass.camera=enabled?characterPlay.camera:camera;}});
- const facePhoto=setupFacePhoto({face:createFaceTexture(npcHead,[npcHair,...eyes,mouth]),toast,viewport:$('viewport'),onOpenChange:open=>{if(open)stopCityFire();if(open)for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}}});
+ const characterPlay=createCharacterPlay({canvas:renderer.domElement,npc,arms,legs,mouth,suit:npcSuit,soundEnabled:()=>soundOn,onMode:enabled=>{stopCityFire();nuclearAudio?.stop();intro.finish();controls.enabled=!enabled;cameraTween=null;for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}worldPass.scene=enabled?characterPlay.scene:scene;worldPass.camera=enabled?characterPlay.camera:camera;}});
+ const facePhoto=setupFacePhoto({face:createFaceTexture(npcHead,[npcHair,...eyes,mouth]),toast,viewport:$('viewport'),onOpenChange:open=>{if(open){stopCityFire();characterPlay.pause();nuclearAudio?.stop();}if(open)for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}}});
  $('welcomeForm').onsubmit=e=>{e.preventDefault();const name=$('welcomeName').value.trim().slice(0,12);if(!name){$('welcomeName').setAttribute('aria-invalid','true');$('welcomeError').textContent='이름을 입력해 주세요.';$('welcomeName').focus();return;}npc.name=name;$('npcName').value=name;npcLabel=changeLabel(npcLabel,name);characterPlay.syncName();$('welcome').hidden=true;};
  $('npcApply').onclick=()=>{npc.name=$('npcName').value.trim().slice(0,12)||'월요몬';$('npcName').value=npc.name;npcLabel=changeLabel(npcLabel,npc.name);characterPlay.setSuitColor($('npcColor').value);characterPlay.syncName();toast('캐릭터 설정을 적용했어요');};
  $('npcToggle').onclick=()=>{npc.enabled=!npc.enabled;$('npcToggle').setAttribute('aria-pressed',npc.enabled);$('npcToggle').textContent=npc.enabled?'캐릭터 켜짐':'캐릭터 꺼짐';};
@@ -204,22 +206,21 @@ function start(){
  let nuclearFlash=null;
  function nuclearVFX(x,z,s){
   const coverage=nuclearCoverage(buildings,x,z);
-  reactNPC(x,z);playSound('boom',1.5);scorch(x,z,18);flash=0;shake=7;
+  reactNPC(x,z);playNuclearSound(s);scorch(x,z,18);flash=0;shake=7;
   const center=new THREE.Vector3(x,4,z).project(camera);nuclearFlash={age:0,x:clamp((center.x*.5+.5)*100,0,100),y:clamp((-center.y*.5+.5)*100,0,100)};
   nuclearCloud.start(x,z,coverage.radius,s);
   for(let i=1;i<=8;i++)schedule(NUCLEAR_TIMING.shockStart+(coverage.duration-NUCLEAR_TIMING.shockStart)*i/8,()=>roadDamage.impact(x,z,coverage.radius*i/8));
   emit(x,8,z,80,50,'fire',5,2.5);emit(x,2,z,75,30,'dust',25,2);
-  for(let i=0;i<7;i++)schedule(NUCLEAR_TIMING.cloudStart+i*.32,()=>{emit(x,25+i*30,z,12,26,'cloud',.8,2);});
+  for(let i=0;i<7;i++)schedule(NUCLEAR_TIMING.cloudStart+i*.12,()=>{emit(x,25+i*30,z,12,26,'cloud',.8,.2);});
   for(const {building,delay} of coverage.hits)schedule(delay,()=>shatter(building,{x,z},1.6));
-  for(let i=0;i<3;i++)schedule(.4+i*.8,()=>playSound('rumble',1.5));
   $('viewport').dataset.nuclearTargets=String(coverage.hits.length);$('viewport').dataset.nuclearRadius=coverage.radius.toFixed(1);
   toast('도시 전체 · 대형 충격파');
  }
  function dropScene(x,z,s){
-  const g=new THREE.Group(),body=new THREE.Mesh(new THREE.CapsuleGeometry(.85,4,5,10),mat('#777c7d',.3,.6));body.userData.ownGeometry=true;body.userData.ownMaterial=true;g.add(body);
-  for(let i=0;i<4;i++){const fin=box(g,.12,1.7,2.5,0,2.3,0,dark);fin.rotation.y=i*Math.PI/2;}
-  const halo=new THREE.PointLight('#e1b78d',3,14);g.add(halo);const from=intro.played?new THREE.Vector3(x+12,220,z-9):npc.g.position.clone().add(new THREE.Vector3(-8,45,-12));g.position.copy(from);scene.add(g);projectiles.push({g,x,z,s,from,age:0,life:2.6});
-  toast('낙하 중');return {position:()=>g.position.clone()};
+  const visual=createFallingBomb(scene),g=visual.group;
+  const from=intro.played?new THREE.Vector3(x+24,310,z-18):npc.g.position.clone().add(new THREE.Vector3(-8,45,-12));
+  g.position.copy(from);visual.update(0,camera,innerHeight);projectiles.push({g,visual,x,z,s,from,age:0,life:3.2});
+  toast('폭탄 낙하 중');return {position:()=>g.position.clone()};
  }
  function missileScene(x,z,s,target){
   const g=new THREE.Group(),body=new THREE.Mesh(new THREE.CylinderGeometry(.55,.7,6.2,12),mat('#a3a9a6',.3,.65));body.userData.ownGeometry=true;body.userData.ownMaterial=true;g.add(body);
@@ -229,7 +230,7 @@ function start(){
   const end=new THREE.Vector3(x,target?damage.height(target)*.8:2,z),from=intro.played?end.clone().add(new THREE.Vector3(-75,65,-100)):npc.g.position.clone().add(new THREE.Vector3(-8,45,-12));g.position.copy(from);g.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),end.clone().sub(from).normalize());scene.add(g);
   projectiles.push({kind:'missile',g,x,z,s,from,end,target,age:0,life:2.4,trail:0});return {position:()=>g.position.clone()};
  }
- function disposeProjectile(p){p.voice?.stop();scene.remove(p.g);p.g.traverse(o=>{if(o.userData.ownGeometry)o.geometry.dispose();if(o.userData.ownMaterial)o.material.dispose();});}
+ function disposeProjectile(p){p.voice?.stop();if(p.visual){p.visual.dispose();return;}scene.remove(p.g);p.g.traverse(o=>{if(o.userData.ownGeometry)o.geometry.dispose();if(o.userData.ownMaterial)o.material.dispose();});}
  const jetMat=mat('#a5adb0',.4,.65), glassMat=mat('#1e4d63',.22,.7);
  function wing(g,points,material){const sh=new THREE.Shape();sh.moveTo(...points[0]);for(const p of points.slice(1))sh.lineTo(...p);sh.closePath();const geo=new THREE.ExtrudeGeometry(sh,{depth:.17,bevelEnabled:false});const m=new THREE.Mesh(geo,material);m.rotation.x=Math.PI/2;g.add(m);m.userData.ownGeometry=true;return m;}
  function flying(kind,x,z,power,target){const g=new THREE.Group();let rotor=null;
@@ -240,7 +241,8 @@ function start(){
   for(let i=0;i<count;i++)schedule((kind==='jet'?2.1:3)+i*(kind==='jet'?.42:.6),()=>{const b=target&&!target.down?target:nearest(x,z);const px=b?b.x+rnd(-b.w*.3,b.w*.3):x+rnd(-14,14),pz=b?b.z+rnd(-b.d*.3,b.d*.3):z+rnd(-10,10);boom(px,pz,power*.35);if(b&&Math.hypot(b.x-x,b.z-z)<65)damage.hit(b,kind,power,px,pz);});
   return {position:()=>g.position.clone()};
  }
- let audio;
+ let audio,nuclearAudio;
+ function playNuclearSound(s){if(!soundOn)return;try{audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();nuclearAudio??=createNuclearAudio(audio);nuclearAudio.play(s);}catch{}}
  function playSound(type,s=1){if(!soundOn)return;try{audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();const duration=type==='rumble'?2.5:1.4;const buffer=audio.createBuffer(1,Math.floor(audio.sampleRate*duration),audio.sampleRate);const a=buffer.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=(Math.random()*2-1)*Math.pow(1-i/a.length,2);const src=audio.createBufferSource();src.buffer=buffer;const f=audio.createBiquadFilter();f.type='lowpass';f.frequency.value=type==='rumble'?140:650;const gain=audio.createGain();gain.gain.value=.22*Math.min(s,1.5);src.connect(f).connect(gain).connect(audio.destination);src.start();src.onended=()=>{src.disconnect();f.disconnect();gain.disconnect();};const osc=audio.createOscillator(),og=audio.createGain();osc.frequency.setValueAtTime(70,audio.currentTime);osc.frequency.exponentialRampToValueAtTime(25,audio.currentTime+.5);og.gain.setValueAtTime(.12,audio.currentTime);og.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.7);osc.connect(og).connect(audio.destination);osc.start();osc.stop(audio.currentTime+.75);osc.onended=()=>{osc.disconnect();og.disconnect();};}catch{}}
  const descriptions={burst:['미사일','한 발씩 날아와 건물을 조금씩 파손'],wave:['핵폭발','도시 전체 충격파 · 초대형 버섯구름'],flyby:['비행기','엔진음과 함께 차례로 무너지는 층'],heli:['헬기','로터 소리 · 연속 타격 · 점진적 파손'],disaster:['자연재해','거대한 쓰나미가 천천히 도시를 쓸어가는 장면'],fire:['화염방사','건물을 꾹 누르는 동안 분사 · 떼면 멈춤']};
  function selectEffect(name){stopCityFire();effect=name;document.querySelector('.direct-hint').textContent=name==='fire'?'건물을 꾹 눌러 화염방사':'건물을 누르면 바로 시작';for(const b of document.querySelectorAll('[data-effect]')){const yes=b.dataset.effect===name;b.classList.toggle('active',yes);b.setAttribute('aria-pressed',yes);}[$('effectName').textContent,$('effectDescription').textContent]=descriptions[name];}
@@ -259,7 +261,7 @@ function start(){
  }
 
  function disposeAircraft(a){a.voice?.stop();scene.remove(a.g);a.g.traverse(o=>{if(o.userData.ownGeometry)o.geometry.dispose();});}
- function reset(){roadDamage.reset();lastWaveCrest=null;stopCityFire();cityFire.reset();nuclearCloud.reset();nuclearFlash=null;$('flash').style.clipPath='';$('viewport').dataset.nuclearTargets='0';intro.reset();cameraTween=null;disasters.reset();damage.reset();swept.length=0;resetNPC();document.body.classList.remove('has-played');for(const f of fireballs){scene.remove(f.mesh);f.mesh.material.dispose();}fireballs.length=0;for(const m of scorches){scene.remove(m);m.geometry.dispose();m.material.dispose();}scorches.length=0;for(const p of fragmentPools){p.p=[];p.mesh.count=0;}events.length=0;projectiles.forEach(disposeProjectile);projectiles.length=0;smoke.clear();fire.clear();for(const d of debris)scene.remove(d.mesh);debris.length=0;for(const r of rings){scene.remove(r.mesh);r.mesh.geometry.dispose();r.mesh.material.dispose();}rings.length=0;for(const b of bursts)scene.remove(b.light);bursts.length=0;aircraft.forEach(disposeAircraft);aircraft.length=0;for(const b of buildings){b.group.position.set(b.x,.3,b.z);b.group.rotation.set(0,0,0);b.group.scale.set(1,b.baseScale||1,1);b.group.visible=true;b.down=false;b.fall=null;b.sweeping=false;}shake=flash=0;lastTrigger=-10;toast('도시를 복원했어요');}
+ function reset(){nuclearAudio?.stop();roadDamage.reset();lastWaveCrest=null;stopCityFire();cityFire.reset();nuclearCloud.reset();nuclearFlash=null;$('flash').style.clipPath='';$('viewport').dataset.nuclearTargets='0';intro.reset();cameraTween=null;disasters.reset();damage.reset();swept.length=0;resetNPC();document.body.classList.remove('has-played');for(const f of fireballs){scene.remove(f.mesh);f.mesh.material.dispose();}fireballs.length=0;for(const m of scorches){scene.remove(m);m.geometry.dispose();m.material.dispose();}scorches.length=0;for(const p of fragmentPools){p.p=[];p.mesh.count=0;}events.length=0;projectiles.forEach(disposeProjectile);projectiles.length=0;smoke.clear();fire.clear();for(const d of debris)scene.remove(d.mesh);debris.length=0;for(const r of rings){scene.remove(r.mesh);r.mesh.geometry.dispose();r.mesh.material.dispose();}rings.length=0;for(const b of bursts)scene.remove(b.light);bursts.length=0;aircraft.forEach(disposeAircraft);aircraft.length=0;for(const b of buildings){b.group.position.set(b.x,.3,b.z);b.group.rotation.set(0,0,0);b.group.scale.set(1,b.baseScale||1,1);b.group.visible=true;b.down=false;b.fall=null;b.sweeping=false;}shake=flash=0;lastTrigger=-10;toast('도시를 복원했어요');}
  const cityFire=createCityFire({scene,camera,damage,pixelHeight:()=>innerHeight*renderer.getPixelRatio()});
  let flamePointer=null,flameKeyboard=false;
  const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();let down=null;
@@ -294,11 +296,23 @@ function start(){
  $('time').oninput=e=>lighting(Number(e.target.value));lighting(.26);
  $('slow').onclick=()=>{slow=!slow;$('slow').setAttribute('aria-pressed',slow);toast(slow?'시간을 4배 느리게 재생해요':'기본 속도로 돌아왔어요');};
  $('auto').onclick=()=>{controls.autoRotate=!controls.autoRotate;$('auto').setAttribute('aria-pressed',controls.autoRotate);};
- $('sound').onclick=()=>{soundOn=!soundOn;$('sound').setAttribute('aria-pressed',soundOn);$('sound').textContent=soundOn?'소리 켜짐':'소리 꺼짐';if(!soundOn)for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}if(soundOn){audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume();toast('효과음을 켰어요');}};
+ $('sound').onclick=()=>{soundOn=!soundOn;$('sound').setAttribute('aria-pressed',soundOn);$('sound').textContent=soundOn?'소리 켜짐':'소리 꺼짐';if(!soundOn)nuclearAudio?.stop();if(!soundOn)for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}if(soundOn){audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume();toast('효과음을 켰어요');}};
  function cinema(yes){document.body.classList.toggle('cinema',yes);$('returnUI').hidden=!yes;if(characterPlay.active)characterPlay.resize();}
  $('clean').onclick=()=>cinema(true);$('returnUI').onclick=()=>cinema(false);
  const views={orbit:[[focus.x+openingOffset.x,focus.y+openingOffset.y,focus.z+openingOffset.z],[focus.x,focus.y,focus.z]],street:[[210,9,10],[-150,24,0]],aerial:[[0,560,95],[0,0,0]]};
- for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{const v=views[b.dataset.view];cameraTween={from:camera.position.clone(),to:new THREE.Vector3(...v[0]),targetFrom:controls.target.clone(),targetTo:new THREE.Vector3(...v[1]),t:0};for(const o of document.querySelectorAll('[data-view]'))o.setAttribute('aria-pressed',o===b);};
+ function moveCamera(to,target,name,follow=false){
+  stopCityFire();intro.finish();controls.autoRotate=false;$('auto').setAttribute('aria-pressed','false');
+  cameraTween={from:camera.position.clone(),to,targetFrom:controls.target.clone(),targetTo:target,t:0,follow,offset:to.clone().sub(target)};
+  for(const o of document.querySelectorAll('[data-view]'))o.setAttribute('aria-pressed',String(o.dataset.view===name));
+  $('viewport').dataset.cameraView=name;
+ }
+ for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{const v=views[b.dataset.view];moveCamera(new THREE.Vector3(...v[0]),new THREE.Vector3(...v[1]),b.dataset.view);};
+ $('homeView').onclick=()=>{moveCamera(focus.clone().add(openingOffset),focus.clone(),'orbit');toast('오렌지타워 · 기본 화면');};
+ $('findCharacter').onclick=()=>{
+  if(!npc.enabled){npc.enabled=true;npc.g.visible=true;$('npcToggle').setAttribute('aria-pressed','true');$('npcToggle').textContent='캐릭터 켜짐';}
+  const target=npc.g.position.clone().add(new THREE.Vector3(0,8,0)),offset=new THREE.Vector3(20,13,52).multiplyScalar(Math.max(1,.8/camera.aspect));
+  moveCamera(target.clone().add(offset),target,'character',true);toast('캐릭터 위치로 이동했어요');
+ };
  $('quality').onclick=()=>{quality=!quality;renderer.setPixelRatio(quality?Math.min(devicePixelRatio,mobile?1.25:1.6):1);sun.castShadow=quality;renderer.shadowMap.needsUpdate=true;bloom.enabled=quality;$('quality').textContent=quality?'화질 · 높음':'화질 · 가볍게';$('qualityLabel').textContent=quality?'HIGH':'LITE';resize();};
  $('capture').onclick=()=>{composer.render();const link=document.createElement('a');link.download='CITYFRAME-'+Date.now()+'.png';link.href=renderer.domElement.toDataURL('image/png');link.click();toast('현재 장면을 PNG로 저장했어요');};
  document.addEventListener('keydown',e=>{if(facePhoto.open||!$('welcome').hidden)return;if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(intro.active){if(e.key==='Escape')intro.finish();return;}if(e.key==='Escape'&&document.body.classList.contains('cinema')){cinema(false);return;}if(characterPlay.active){characterPlay.key(e);return;}if(e.code==='Space'){e.preventDefault();if(effect==='fire'){if(!flameKeyboard){const b=chosen&&!chosen.down?chosen:nearest(marker.position.x,marker.position.z);if(b){flameKeyboard=true;controls.enabled=false;cityFire.aim(b,new THREE.Vector3(b.x,damage.height(b)*.5,b.z+b.d*.51));}}}else trigger();}if(e.key.toLowerCase()==='r')reset();if(e.key==='Escape')cinema(false);if(/[1-6]/.test(e.key)&&e.key.length===1)selectEffect(Object.keys(descriptions)[Number(e.key)-1]);});
@@ -308,14 +322,14 @@ function start(){
  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;});
  function animate(now){requestAnimationFrame(animate);if(document.hidden){last=now;return;}let realDt=clamp((now-last)/1000,0,.045);last=now;if(facePhoto.open){composer.render();frame++;return;}if(characterPlay.active){characterPlay.update(realDt);composer.render();frame++;return;}const dt=realDt*(intro.active?intro.worldSpeed:(slow?.25:1));time+=dt;
   camera.position.sub(shakeOffset);shakeOffset.set(0,0,0);
-  if(cameraTween){const c=cameraTween;c.t=Math.min(c.t+realDt,1);const p=c.t*c.t*(3-2*c.t);camera.position.lerpVectors(c.from,c.to,p);controls.target.lerpVectors(c.targetFrom,c.targetTo,p);if(c.t===1)cameraTween=null;}if(!intro.active)controls.update(realDt);
+  if(cameraTween){const c=cameraTween;if(c.follow){c.targetTo.copy(npc.g.position).add(new THREE.Vector3(0,8,0));c.to.copy(c.targetTo).add(c.offset);}c.t=Math.min(c.t+realDt,1);const p=c.t*c.t*(3-2*c.t);camera.position.lerpVectors(c.from,c.to,p);controls.target.lerpVectors(c.targetFrom,c.targetTo,p);if(c.t===1)cameraTween=null;}if(!intro.active)controls.update(realDt);
   for(let i=events.length-1;i>=0;i--)if(time>=events[i].at){const e=events.splice(i,1)[0];e.fn();}
   animateNPC(dt);cityFire.update(dt);nuclearCloud.update(dt);scene.fog.density=lerp(scene.fog.density,nuclearCloud.active?.00004:.00018,1-Math.exp(-realDt*2));$('viewport').dataset.flameHeld=String(cityFire.holding);$('viewport').dataset.burningBuildings=String(cityFire.burning);$('viewport').dataset.nuclearActive=String(nuclearCloud.active);$('viewport').dataset.nuclearClouds=String(nuclearCloud.count);$('viewport').dataset.incomingNuclear=String(projectiles.filter(p=>p.kind!=='missile').length);$('viewport').dataset.buildingCount=String(buildings.length);damage.update(dt);disasters.update(dt);if(disasters.crest!==null){roadDamage.wave(lastWaveCrest,disasters.crest);lastWaveCrest=disasters.crest;}else lastWaveCrest=null;updateSwept(dt);updateFragments(dt);for(let i=fireballs.length-1;i>=0;i--){const f=fireballs[i];f.age+=dt;const t=f.age/f.life;f.mesh.scale.setScalar((2+Math.sin(Math.min(t*1.8,1)*Math.PI*.5)*5)*f.s);f.mesh.position.y=3+t*7*f.s;f.mesh.material.uniforms.age.value=f.age;f.mesh.material.uniforms.fade.value=Math.max(0,1-t*t);if(t>=1){scene.remove(f.mesh);f.mesh.material.dispose();fireballs.splice(i,1);}}
   for(let i=projectiles.length-1;i>=0;i--){const p=projectiles[i];p.age+=dt;const t=clamp(p.age/p.life,0,1);if(soundOn){try{audio??=new (window.AudioContext||window.webkitAudioContext)();p.voice??=createProjectileVoice(audio,p.kind==='missile'?'missile':'nuclear');p.voice.update(p.age,p.life);}catch{}}
    if(p.kind==='missile'){
     p.g.position.lerpVectors(p.from,p.end,t*t);p.trail+=dt;if(p.trail>.045){p.trail=0;emit(p.g.position.x,p.g.position.y,p.g.position.z,2,1.6,'smoke',.2,.45);}
     if(t>=1){disposeProjectile(p);projectiles.splice(i,1);boom(p.x,p.z,p.s*.5);damage.hit(p.target,'missile',p.s,p.x,p.z);}
-   }else{p.g.position.lerpVectors(p.from,new THREE.Vector3(p.x,1,p.z),t*t);p.g.rotation.z=.05*Math.sin(t*10);p.g.rotation.y+=dt*2;if(t>=1){disposeProjectile(p);projectiles.splice(i,1);nuclearVFX(p.x,p.z,p.s);}}
+   }else{p.g.position.lerpVectors(p.from,new THREE.Vector3(p.x,1,p.z),t*t);p.g.rotation.z=.05*Math.sin(t*10);p.g.rotation.y+=dt*.7;p.visual.update(dt,camera,innerHeight);if(t>=1){disposeProjectile(p);projectiles.splice(i,1);nuclearVFX(p.x,p.z,p.s);}}
   }
   for(let i=bursts.length-1;i>=0;i--){const b=bursts[i];b.age+=dt;b.light.intensity=b.intensity*Math.pow(Math.max(0,1-b.age/b.life),2);if(b.age>b.life){scene.remove(b.light);bursts.splice(i,1);}}
   for(let i=rings.length-1;i>=0;i--){const r=rings[i];r.age+=dt;const p=r.age/r.life;r.mesh.scale.setScalar(1+p*55*r.s);r.mesh.material.opacity=(1-p)*.35;if(p>=1){scene.remove(r.mesh);r.mesh.geometry.dispose();r.mesh.material.dispose();rings.splice(i,1);}}
@@ -330,7 +344,7 @@ function start(){
    $('viewport').dataset.damageHits=String(buildings.reduce((n,b)=>n+(b.damage?.hits||0),0));
    $('viewport').dataset.selectedHeight=chosen?damage.height(chosen).toFixed(2):'';
    $('viewport').dataset.selectedRemaining=chosen?.damage?.remaining.toFixed(3)||'1';
-   $('viewport').dataset.aircraftVoices=String(aircraft.filter(a=>a.voice).length);$('viewport').dataset.projectileVoices=String(projectiles.filter(p=>p.voice).length);
+   $('viewport').dataset.aircraftVoices=String(aircraft.filter(a=>a.voice).length);$('viewport').dataset.projectileVoices=String(projectiles.filter(p=>p.voice).length);$('viewport').dataset.nuclearVoices=String(nuclearAudio?.count||0);$('viewport').dataset.cameraTarget=controls.target.toArray().map(n=>n.toFixed(1)).join(',');
    $('viewport').dataset.storm=String(disasters.active);$('viewport').dataset.lightning=String(disasters.lightningCount);
    $('viewport').dataset.swept=String(disasters.sweptCount);$('viewport').dataset.waveCrest=String(disasters.crest??'');
    $('viewport').dataset.sweeping=String(swept.length);}

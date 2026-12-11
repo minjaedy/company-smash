@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export const NUCLEAR_TIMING={fireGrow:.32,fireEnd:.95,shockStart:.45,shockSpeed:280,cloudStart:1.3};
+export const NUCLEAR_TIMING={fireGrow:.32,fireEnd:.95,shockStart:.45,shockSpeed:280,cloudStart:1.3,cloudLife:3};
 export function nuclearFlashEnvelope(age){
  if(age<0||age>=.4)return {radius:1,opacity:0,active:false};
  return {radius:Math.min(1,age/.08),opacity:age<.06?age/.06:Math.exp(-(age-.06)*19),active:true};
@@ -45,14 +45,14 @@ export function createNuclearCloud(scene){
  }
  const dummy=new THREE.Object3D();
  function update(dt){for(const s of [...shots]){s.age+=dt;const t=s.age;
-  const cloudAge=Math.max(0,t-NUCLEAR_TIMING.cloudStart);s.cloudTime.value=cloudAge;s.mesh.visible=cloudAge>0;s.mesh.material.opacity=Math.max(0,Math.min(.96,cloudAge*.8)*Math.min(1,(20-t)/4));s.mesh.material.emissiveIntensity=Math.max(0,1.9-cloudAge*.28);
-  s.puffs.forEach((p,i)=>{const grow=THREE.MathUtils.smoothstep(cloudAge-p.delay,0,3.5),roll=t*.08;
+  const cloudAge=Math.max(0,t-NUCLEAR_TIMING.cloudStart);s.cloudTime.value=cloudAge;s.mesh.visible=cloudAge>0&&cloudAge<NUCLEAR_TIMING.cloudLife;s.mesh.material.opacity=Math.max(0,Math.min(.96,cloudAge*5)*Math.min(1,(NUCLEAR_TIMING.cloudLife-cloudAge)/.8));s.mesh.material.emissiveIntensity=Math.max(0,1.9-cloudAge*.65);
+  s.puffs.forEach((p,i)=>{const grow=THREE.MathUtils.smoothstep(cloudAge-p.delay*.1,0,.45),roll=t*.08;
    dummy.position.set(p.x*s.scale*(.65+grow*.45)+Math.sin(i+roll)*5,p.y*s.scale*grow+Math.max(0,t-5)*3,p.z*s.scale*(.65+grow*.45));dummy.scale.setScalar(Math.max(.001,p.size*grow*s.scale));dummy.scale.y*=.82;dummy.rotation.set(0,i+t*.03,0);dummy.updateMatrix();s.mesh.setMatrixAt(i,dummy.matrix);
   });s.mesh.instanceMatrix.needsUpdate=true;
   const front=Math.max(0,t-NUCLEAR_TIMING.shockStart)*NUCLEAR_TIMING.shockSpeed;s.ring.scale.setScalar(Math.max(1,front));s.ring.material.opacity=Math.max(0,1-front/s.radius)*.8;s.ring.visible=front>0&&front<s.radius;
   const fireRadius=s.radius*THREE.MathUtils.smoothstep(t,0,NUCLEAR_TIMING.fireGrow);
   s.blast.scale.set(Math.max(.01,fireRadius),Math.max(.01,fireRadius*.48),Math.max(.01,fireRadius));s.blast.material.uniforms.time.value=t;s.blast.material.uniforms.opacity.value=Math.min(.9,t*12)*THREE.MathUtils.clamp((NUCLEAR_TIMING.fireEnd-t)/(NUCLEAR_TIMING.fireEnd-NUCLEAR_TIMING.fireGrow),0,1);s.blast.visible=t<NUCLEAR_TIMING.fireEnd;
-  if(t>=20)remove(s);
+  if(t>=Math.max(NUCLEAR_TIMING.cloudStart+NUCLEAR_TIMING.cloudLife,NUCLEAR_TIMING.shockStart+s.radius/NUCLEAR_TIMING.shockSpeed))remove(s);
  }}
  return {start,update,reset:clear,get active(){return shots.length>0;},get count(){return shots.length;}};
 }

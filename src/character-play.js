@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {stepGrip,stepLimb,stepFlex,stepFlight} from './character-physics.js';
 import {fitCharacterCamera} from './character-framing.js';
-import {createFireParticles,burnEnvelope} from './fire-effects.js';
+import {createFireParticles,createHeldBurn,createSootCoating} from './fire-effects.js';
 
 // A self-contained slapstick stage. City state is parked and restored on exit.
 export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soundEnabled}) {
@@ -87,17 +87,21 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  const bucketTarget=new THREE.Vector3(),shotTarget=new THREE.Vector3(),palmHit=new THREE.Vector3();
  let audio=null;const velocity=new THREE.Vector3(),gloveHit=new THREE.Vector3(),gloveStart=new THREE.Vector3();
  let baseColor=suit.color.clone();
- const flame=createFireParticles(scene,{capacity:280}),sootColors=new Map();
- let burnAge=6,burnClock=0;
- function clearBurn(){for(const [m,c] of sootColors)m.color.copy(c);sootColors.clear();flame.clear();burnAge=6;burnClock=0;$('viewport').dataset.characterBurn='false';}
- function ignite(){
-  if(burnEnvelope(burnAge).active)return;
-  clearBurn();burnAge=0;wet=0;reactTime=3.2;
-  npc.g.traverse(o=>{if(!o.isMesh)return;for(const m of Array.isArray(o.material)?o.material:[o.material])if(m?.color&&m!==suit&&!sootColors.has(m))sootColors.set(m,m.color.clone());});
+ const flame=createFireParticles(scene,{capacity:440}),burn=createHeldBurn(),soot=createSootCoating();
+ const torch=new THREE.Mesh(new THREE.CylinderGeometry(.24,.4,1.8,16),material('#57616a',{metalness:.65}));torch.visible=false;scene.add(torch);
+ const fireLight=new THREE.PointLight('#ff9638',0,18,1.5);scene.add(fireLight);
+ let burnClock=0,firePointer=null,fireKeyboard=false;
+ const fireAim=new THREE.Vector3(0,4.5,1),flameOrigin=new THREE.Vector3(),flameTarget=new THREE.Vector3();
+ function stopFire(){const id=firePointer;firePointer=null;fireKeyboard=false;burn.stop();torch.visible=false;releasePointer(id);$('viewport').dataset.characterFlameHeld='false';}
+ function clearBurn(){stopFire();soot.clear();flame.clear();burn.reset();burnClock=0;fireLight.intensity=0;$('viewport').dataset.characterBurn='false';$('viewport').dataset.characterSoot='0';}
+ function ignite(point){
+  if(burn.held)return;
+  if(point)fireAim.copy(npc.g.worldToLocal(point.clone()));else fireAim.set(0,4.5,1);
+  soot.capture(npc.g,seatedLegs);burn.start();wet=0;reactTime=3.2;
   impactAt(new THREE.Vector3(npc.g.position.x,npc.g.position.y+4.5,1.5),'#ffb755');say('앗 뜨거! 뜨거!');sound('fire');
  }
  const hiddenParts=[];
- const hints={punch:'캐릭터를 톡 눌러 펀치',grab:'손 · 발 · 몸통을 잡아 끌어 보세요',hold:'의자에 앉혀 묶기 · 한 번 더 누르면 풀기',water:'캐릭터를 누르면 양동이로 물을 쏟아요',shoot:'캐릭터를 눌러 발사',slap:'캐릭터를 누르면 뺨을 때려요',fire:'캐릭터를 누르면 불꽃 · 잠시 후 원상 복구'};
+ const hints={punch:'캐릭터를 톡 눌러 펀치',grab:'손 · 발 · 몸통을 잡아 끌어 보세요',hold:'의자에 앉혀 묶기 · 한 번 더 누르면 풀기',water:'캐릭터를 누르면 양동이로 물을 쏟아요',shoot:'캐릭터를 눌러 발사',slap:'캐릭터를 누르면 뺨을 때려요',fire:'꾹 눌러 화염방사 · 손을 떼면 멈춰요'};
 
  function sound(kind) {
   if(!soundEnabled())return;
@@ -135,7 +139,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   baseDistance=frame.distance;viewHeight=4.5;viewX=0;
  }
  function releasePointer(id){if(id!==undefined&&canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}
- function stopPointer(){const dragId=drag?.id;if(drag){loose=true;recoilV=drag.omega;$('viewport').dataset.releaseSpeed=velocity.length().toFixed(2);$('viewport').dataset.releaseSpin=recoilV.toFixed(2);}drag=null;plane.constant=0;gripMark.visible=false;releasePointer(dragId);canvas.style.cursor=tool==='grab'?'grab':'crosshair';}
+ function stopPointer(){stopFire();const dragId=drag?.id;if(drag){loose=true;recoilV=drag.omega;$('viewport').dataset.releaseSpeed=velocity.length().toFixed(2);$('viewport').dataset.releaseSpin=recoilV.toFixed(2);}drag=null;plane.constant=0;gripMark.visible=false;releasePointer(dragId);canvas.style.cursor=tool==='grab'?'grab':'crosshair';}
  function reset(){
   clearBurn();
   stopPointer();npc.g.position.set(0,.04,0);npc.g.rotation.set(0,0,0);npc.g.scale.setScalar(1);
@@ -202,7 +206,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   $('viewport').dataset.characterAnchored=String(anchored);say(anchored?'풀어주세요 ㅜㅜ':'휴… 풀렸다…');sound('hold');
  }
  function pour(){
-  if(burnEnvelope(burnAge).active){clearBurn();say('휴… 시원하다!');}
+  if(burn.active){clearBurn();say('휴… 시원하다!');}
   if(bucketAge<1.8)return;bucketAge=0;waterClock=0;bucket.visible=true;waterDisk.visible=true;
   bucketTarget.set(npc.g.position.x,npc.g.position.y,0);say('잠깐! 물은 싫어요 ㅜㅜ');reactTime=2;
  }
@@ -220,13 +224,13 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   return {object:npc.g,kind:'body'};
  }
  canvas.addEventListener('pointerdown',e=>{
-  if(!active||e.button!==0||drag)return;
+  if(!active||e.button!==0||drag||firePointer!==null)return;
   const hit=hitPoint(e);if(!hit)return;const point=hit.point;e.preventDefault();canvas.setPointerCapture(e.pointerId);
   if(tool==='punch'){punch(point);releasePointer(e.pointerId);}
   if(tool==='hold'){toggleHold();releasePointer(e.pointerId);}
   if(tool==='slap'){slap();releasePointer(e.pointerId);}
   if(tool==='shoot'){shoot(point);releasePointer(e.pointerId);}
-  if(tool==='fire'){ignite();releasePointer(e.pointerId);}
+  if(tool==='fire'){firePointer=e.pointerId;ignite(point);}
   if(tool==='grab'){
    if(anchored){say('묶여서 못 움직여요 ㅜㅜ');releasePointer(e.pointerId);return;}
    const part=grabPart(hit.object);plane.constant=-point.z;const p=planePoint(e);if(!p){releasePointer(e.pointerId);return;}
@@ -239,12 +243,14 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   if(tool==='water'){pour();releasePointer(e.pointerId);}
  });
  canvas.addEventListener('pointermove',e=>{
+  if(active&&firePointer===e.pointerId){e.preventDefault();const hit=hitPoint(e);if(hit)fireAim.copy(npc.g.worldToLocal(hit.point.clone()));return;}
   if(!active||!drag||e.pointerId!==drag.id)return;e.preventDefault();const p=planePoint(e);if(!p)return;
   drag.target.copy(p.add(drag.offset));drag.target.x=clamp(drag.target.x,-12,12);drag.target.y=clamp(drag.target.y,.3,15);
  });
- const finish=e=>{if(drag?.id===e.pointerId)stopPointer();};
+ const finish=e=>{if(drag?.id===e.pointerId||firePointer===e.pointerId)stopPointer();};
  canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);canvas.addEventListener('lostpointercapture',finish);
  window.addEventListener('blur',stopPointer);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPointer();});
+ document.addEventListener('keyup',e=>{if(e.code==='Space'&&fireKeyboard)stopFire();});
 
  function update(dt){
   t+=dt;dt=Math.min(dt,.035);
@@ -338,12 +344,19 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   reactTime=Math.max(0,reactTime-dt);mouth.scale.y=drag||reactTime>0?1.4:.25;
   headRig.rotation.y=slapAge<.7?Math.sin(slapAge*12)*.6*Math.exp(-slapAge*3):0;
   shadow.position.x=npc.g.position.x;shadow.scale.setScalar(clamp(1-npc.g.position.y*.06,.3,1.2));shadow.scale.y*=.65;
-  const wasBurning=burnEnvelope(burnAge).active;burnAge+=dt;const burning=burnEnvelope(burnAge);burnClock+=dt;
-  if(burning.flame>0&&burnClock>.035){burnClock=0;flame.plume(npc.g.position,1.45,8.5,Math.ceil(burning.flame*8));}
+  const wasBurning=burn.active,burning=burn.update(dt);burnClock+=dt;
+  if(burn.held){
+   reactTime=Math.max(reactTime,.2);flameOrigin.set(3,-1.8,-10).applyMatrix4(camera.matrixWorld);flameTarget.copy(fireAim);npc.g.localToWorld(flameTarget);
+   torch.position.copy(flameOrigin);torch.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),flameTarget.clone().sub(flameOrigin).normalize());torch.visible=true;
+  }
+  if(burning.flame>0&&burnClock>.035){
+   burnClock=0;if(burn.held)flame.stream(flameOrigin,flameTarget,14,.21);
+   for(const y of [.4,2.6,4.9,6.8])flame.plume(npc.g.localToWorld(new THREE.Vector3(0,y,0)),y>6?.75:1,2.7,Math.ceil(burning.flame*3));
+  }
   if(wasBurning&&!burning.active){clearBurn();say('휴… 다시 멀쩡!');}
-  for(const [m,c] of sootColors)m.color.copy(c).multiplyScalar(1-burning.soot*.8);
-  flame.update(dt,camera,innerHeight);$('viewport').dataset.characterBurn=String(burning.active);$('viewport').dataset.burnAge=burnAge.toFixed(2);
-  wet=Math.max(0,wet-dt*.09);suit.color.copy(baseColor).multiplyScalar((1-wet*.28)*(1-burning.soot*.8));
+  wet=Math.max(0,wet-dt*.09);suit.color.copy(baseColor).multiplyScalar(1-wet*.28);soot.apply(burning.soot);
+  fireLight.position.copy(npc.g.position).add(new THREE.Vector3(0,4,2));fireLight.intensity=burning.flame*(5+Math.sin(t*29));
+  flame.update(dt,camera,innerHeight);$('viewport').dataset.characterBurn=String(burning.active);$('viewport').dataset.burnAge=burn.age.toFixed(2);$('viewport').dataset.characterSoot=burning.soot.toFixed(2);$('viewport').dataset.characterFlameHeld=String(burn.held);
   bucketAge+=dt;
   if(bucketAge<2){
    bucket.visible=true;bucket.position.set(bucketTarget.x+1.3,bucketTarget.y+9.8,.3);bucket.rotation.z=clamp((bucketAge-.15)*2,0,2.3);bucket.rotation.x=.2;
@@ -370,8 +383,8 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  $('modeCharacter').onclick=enter;$('modeCity').onclick=exit;$('characterReset').onclick=()=>{reset();say('휴…');};
  for(const button of document.querySelectorAll('[data-character-tool]'))button.onclick=()=>{const next=button.dataset.characterTool;select(next);if(next==='hold')toggleHold();};
  syncName();
- return {scene,camera,get active(){return active;},enter,exit,update,resize,syncName,
-  setSuitColor(value){baseColor.set(value);suit.color.copy(baseColor);},
-  key(e){if(e.key==='Escape'){exit();return;}if(e.code==='Space'){e.preventDefault();const point=new THREE.Vector3(npc.g.position.x,npc.g.position.y+4.8,1.2);if(tool==='fire')ignite();else if(tool==='shoot')shoot(point);else if(tool==='slap')slap();else if(tool==='water')pour();else if(tool==='hold')toggleHold();else punch();}if(e.key.toLowerCase()==='r')reset();if(/^[1-7]$/.test(e.key)){const next=['punch','grab','hold','water','shoot','slap','fire'][Number(e.key)-1];select(next);if(next==='hold')toggleHold();}}
+ return {scene,camera,get active(){return active;},enter,exit,update,resize,syncName,pause(){stopPointer();clearBurn();},
+  setSuitColor(value){clearBurn();baseColor.set(value);suit.color.copy(baseColor);},
+  key(e){if(e.key==='Escape'){exit();return;}if(e.code==='Space'){e.preventDefault();const point=new THREE.Vector3(npc.g.position.x,npc.g.position.y+4.8,1.2);if(tool==='fire'){fireKeyboard=true;ignite();}else if(tool==='shoot')shoot(point);else if(tool==='slap')slap();else if(tool==='water')pour();else if(tool==='hold')toggleHold();else punch();}if(e.key.toLowerCase()==='r')reset();if(/^[1-7]$/.test(e.key)){const next=['punch','grab','hold','water','shoot','slap','fire'][Number(e.key)-1];select(next);if(next==='hold')toggleHold();}}
  };
 }
