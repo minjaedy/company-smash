@@ -1,5 +1,8 @@
 import {createBombardmentPlan,fleetPosition,BOMBARDMENT_MISSILE_LIFE} from './bombardment.js';
 import {createCharacterPlay} from './character-play.js';
+import {createGroupPlay} from './group-play.js';
+import {createCityCrowd,cityCharacterSlots} from './city-crowd.js';
+import {setupCharacterRoster} from './character-roster.js';
 import {createFaceTexture} from './face-texture.js';
 import {setupFacePhoto} from './face-photo.js';
 import {createBuildingDamage} from './building-damage.js';
@@ -22,7 +25,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const $=id=>document.getElementById(id), clamp=THREE.MathUtils.clamp, lerp=THREE.MathUtils.lerp;
-// A visit always starts fresh; no name or play state is stored locally or remotely.
+// Saved characters stay on this browser; each visit still starts with a fresh scene.
 $('welcomeName').value='';
 addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 let seed=40291; const rand=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
@@ -137,17 +140,28 @@ function start(){
  let npcLabel=labelSprite(npc.name),npcBubble=labelSprite('으아악!',true);npcBubble.visible=false;
  function changeLabel(old,text,bubble=false){npc.g.remove(old);old.material.map.dispose();old.material.dispose();return labelSprite(text,bubble);}
  const canopy=new THREE.Group();const dome=new THREE.Mesh(new THREE.SphereGeometry(5,20,10,0,Math.PI*2,0,Math.PI/2),mat('#e8c6a2',.65));dome.position.y=15;canopy.add(dome);for(const side of [-1,1])for(const side2 of [-1,1]){const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(side*3.4,15,side2*3.4),new THREE.Vector3(side*.8,5,side2*.5)]),new THREE.LineBasicMaterial({color:'#d5c8b6'}));canopy.add(line);}canopy.visible=false;npc.g.add(canopy);
- function resetNPC(){npc.g.position.set(focus.x+(copperBuilding?.w||20)*.28,(copperBuilding?.h||30)+.6,focus.z+(copperBuilding?.d||20)*.28);npc.v.set(0,0,0);npc.flying=false;npc.scared=0;npc.cooldown=0;canopy.visible=false;npcBubble.visible=false;}
- function reactNPC(x,z){if(!npc.enabled||npc.cooldown>0||Math.hypot(npc.g.position.x-x,npc.g.position.z-z)>200)return;npc.cooldown=6;npc.scared=6;npc.flying=true;const dx=npc.g.position.x-x,dz=npc.g.position.z-z,len=Math.max(1,Math.hypot(dx,dz));npc.v.set(dx/len*16+6,25,dz/len*16+4);npcBubble=changeLabel(npcBubble,pick(['으아악!','살려줘~!','휴가 좀 다녀올게!']),true);npcBubble.visible=true;}
- function animateNPC(dt){npc.cooldown=Math.max(0,npc.cooldown-dt);npc.scared=Math.max(0,npc.scared-dt);npc.g.visible=npc.enabled;if(!npc.enabled)return;npc.g.rotation.y=Math.atan2(camera.position.x-npc.g.position.x,camera.position.z-npc.g.position.z);if(npc.flying){npc.v.y-=dt*13;if(npc.v.y<0){canopy.visible=true;npc.v.y=Math.max(npc.v.y,-8);npc.v.x*=Math.exp(-dt*.6);npc.v.z*=Math.exp(-dt*.6);}npc.g.position.addScaledVector(npc.v,dt);if(npc.g.position.y<.6){npc.g.position.y=.6;npc.flying=false;canopy.visible=false;}}npcBubble.visible=npc.scared>0;mouth.scale.y=npc.scared>0?1.5:.25;for(let i=0;i<2;i++){arms[i].rotation.z=npc.scared>0?(i?1:-1)*(2.4+Math.sin(time*15)*.25):Math.sin(time*2+i)*.07;legs[i].rotation.x=npc.flying?Math.sin(time*13+i*Math.PI)*.5:0;}}
+ const cityCrowd=createCityCrowd(scene);let groupSelected=false,activeProfiles=[],roster=null;
+ function resetNPC(){const slot=cityCharacterSlots(activeProfiles.length||1,copperBuilding?.w||20,copperBuilding?.d||20)[0];npc.g.position.set(focus.x+slot.x,(copperBuilding?.h||30)+.6,focus.z+slot.z);npc.v.set(0,0,0);npc.flying=false;npc.scared=0;npc.cooldown=0;canopy.visible=false;npcBubble.visible=false;cityCrowd.reset();}
+ function reactNPC(x,z){cityCrowd.react(x,z);if(!npc.enabled||npc.cooldown>0||Math.hypot(npc.g.position.x-x,npc.g.position.z-z)>200)return;npc.cooldown=6;npc.scared=6;npc.flying=true;const dx=npc.g.position.x-x,dz=npc.g.position.z-z,len=Math.max(1,Math.hypot(dx,dz));npc.v.set(dx/len*16+6,25,dz/len*16+4);npcBubble=changeLabel(npcBubble,pick(['으아악!','살려줘~!','휴가 좀 다녀올게!']),true);npcBubble.visible=true;}
+ function animateNPC(dt){cityCrowd.update(dt,camera,time);$('viewport').dataset.cityCharacters=String(cityCrowd.count+1);npc.cooldown=Math.max(0,npc.cooldown-dt);npc.scared=Math.max(0,npc.scared-dt);npc.g.visible=npc.enabled;if(!npc.enabled)return;npc.g.rotation.y=Math.atan2(camera.position.x-npc.g.position.x,camera.position.z-npc.g.position.z);if(npc.flying){npc.v.y-=dt*13;if(npc.v.y<0){canopy.visible=true;npc.v.y=Math.max(npc.v.y,-8);npc.v.x*=Math.exp(-dt*.6);npc.v.z*=Math.exp(-dt*.6);}npc.g.position.addScaledVector(npc.v,dt);if(npc.g.position.y<.6){npc.g.position.y=.6;npc.flying=false;canopy.visible=false;}}npcBubble.visible=npc.scared>0;mouth.scale.y=npc.scared>0?1.5:.25;for(let i=0;i<2;i++){arms[i].rotation.z=npc.scared>0?(i?1:-1)*(2.4+Math.sin(time*15)*.25):Math.sin(time*2+i)*.07;legs[i].rotation.x=npc.flying?Math.sin(time*13+i*Math.PI)*.5:0;}}
  resetNPC();
  const intro=createFirstAttack({camera,controls,npc,mouth,arms,head:()=>npcHead.parent,bubble:()=>npcBubble,label:()=>npcLabel,overlay:$('firstAttack'),dialogue:$('firstDialogue'),viewport:$('viewport')});
  $('skipIntro').onclick=()=>intro.finish();
- const characterPlay=createCharacterPlay({canvas:renderer.domElement,npc,arms,legs,mouth,suit:npcSuit,soundEnabled:()=>soundOn,onMode:enabled=>{stopCityFire();nuclearAudio?.stop();intro.finish();controls.enabled=!enabled;cameraTween=null;for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}worldPass.scene=enabled?characterPlay.scene:scene;worldPass.camera=enabled?characterPlay.camera:camera;}});
- const facePhoto=setupFacePhoto({face:createFaceTexture(npcHead,[npcHair,...eyes,mouth]),toast,viewport:$('viewport'),onOpenChange:open=>{if(open){stopCityFire();characterPlay.pause();nuclearAudio?.stop();}if(open)for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}}});
- $('welcomeForm').onsubmit=e=>{e.preventDefault();const name=$('welcomeName').value.trim().slice(0,12);if(!name){$('welcomeName').setAttribute('aria-invalid','true');$('welcomeError').textContent='이름을 입력해 주세요.';$('welcomeName').focus();return;}npc.name=name;$('npcName').value=name;npcLabel=changeLabel(npcLabel,name);characterPlay.syncName();$('welcome').hidden=true;};
- $('npcApply').onclick=()=>{npc.name=$('npcName').value.trim().slice(0,12)||'월요몬';$('npcName').value=npc.name;npcLabel=changeLabel(npcLabel,npc.name);characterPlay.setSuitColor($('npcColor').value);characterPlay.syncName();toast('캐릭터 설정을 적용했어요');};
- $('npcToggle').onclick=()=>{npc.enabled=!npc.enabled;$('npcToggle').setAttribute('aria-pressed',npc.enabled);$('npcToggle').textContent=npc.enabled?'캐릭터 켜짐':'캐릭터 꺼짐';};
+ const onCharacterMode=enabled=>{stopCityFire();nuclearAudio?.stop();intro.finish();controls.enabled=!enabled;cameraTween=null;for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}worldPass.scene=enabled?characterPlay.scene:scene;worldPass.camera=enabled?characterPlay.camera:camera;};
+ const singlePlay=createCharacterPlay({canvas:renderer.domElement,npc,arms,legs,mouth,suit:npcSuit,soundEnabled:()=>soundOn,onMode:onCharacterMode});
+ const groupPlay=createGroupPlay({canvas:renderer.domElement,soundEnabled:()=>soundOn,onMode:onCharacterMode});
+ const currentPlay=()=>groupSelected?groupPlay:singlePlay;
+ const characterPlay={get active(){return currentPlay().active;},get scene(){return currentPlay().scene;},get camera(){return currentPlay().camera;},enter:()=>currentPlay().enter(),exit:()=>currentPlay().exit(),pause:()=>currentPlay().pause(),resize:()=>currentPlay().resize(),update:dt=>currentPlay().update(dt),key:e=>currentPlay().key(e),syncName:()=>currentPlay().syncName()};
+ $('modeCharacter').onclick=characterPlay.enter;$('modeCity').onclick=characterPlay.exit;$('characterReset').onclick=()=>currentPlay().reset();
+ for(const button of document.querySelectorAll('[data-character-tool]'))button.onclick=()=>{const next=button.dataset.characterTool;currentPlay().select(next);if(next==='hold')currentPlay().perform();};
+ const facePhoto=setupFacePhoto({face:createFaceTexture(npcHead,[npcHair,...eyes,mouth]),toast,viewport:$('viewport'),onChange:value=>roster?.onPhotoChange(value),onOpenChange:open=>{if(open){stopCityFire();characterPlay.pause();nuclearAudio?.stop();}if(open)for(const a of [...aircraft,...projectiles]){a.voice?.stop();a.voice=null;}}});
+ roster=setupCharacterRoster({facePhoto,toast,getCurrent:()=>({name:npc.name,color:$('npcColor').value}),onOpen:()=>{characterPlay.exit();stopCityFire();intro.finish();nuclearAudio?.stop();},onSelect:async profiles=>{
+  characterPlay.exit();activeProfiles=profiles;groupSelected=profiles.length>1;const first=profiles[0];npc.name=first.name;npc.enabled=true;$('npcName').value=first.name;$('npcColor').value=first.color;npcLabel=changeLabel(npcLabel,first.name);singlePlay.setSuitColor(first.color);await facePhoto.load(first);
+  await cityCrowd.configure(profiles,{x:focus.x,z:focus.z,h:copperBuilding?.h||30,w:copperBuilding?.w||20,d:copperBuilding?.d||20});cityCrowd.setEnabled(true);await groupPlay.configure(groupSelected?profiles:[]);reset();characterPlay.syncName();$('npcToggle').textContent='캐릭터 켜짐';$('npcToggle').setAttribute('aria-pressed','true');$('viewport').dataset.selectedCharacterCount=profiles.length;
+ }});
+ $('facePhotoQuick').addEventListener('click',e=>{if(groupSelected){e.stopImmediatePropagation();roster.open();}},true);
+ $('npcApply').onclick=()=>{npc.name=$('npcName').value.trim().slice(0,12)||'월요몬';$('npcName').value=npc.name;npcLabel=changeLabel(npcLabel,npc.name);singlePlay.setSuitColor($('npcColor').value);characterPlay.syncName();roster.saveCurrent();};
+ $('npcToggle').onclick=()=>{npc.enabled=!npc.enabled;cityCrowd.setEnabled(npc.enabled);$('npcToggle').setAttribute('aria-pressed',npc.enabled);$('npcToggle').textContent=npc.enabled?'캐릭터 켜짐':'캐릭터 꺼짐';};
  function smokeTexture(){const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getContext('2d'),im=ctx.createImageData(128,128);const noiseGrid=Array.from({length:32*32},()=>rand());
   const noise=(x,y)=>{const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy,u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy);const n=(a,b)=>noiseGrid[((b%32+32)%32)*32+(a%32+32)%32];return lerp(lerp(n(ix,iy),n(ix+1,iy),u),lerp(n(ix,iy+1),n(ix+1,iy+1),u),v);};
   for(let y=0;y<128;y++)for(let x=0;x<128;x++){const dx=(x-64)/64,dy=(y-64)/64,r=Math.hypot(dx,dy),n=noise(x/14,y/14)*.55+noise(x/6,y/6)*.3+noise(x/2.5,y/2.5)*.15;const edge=clamp((.91-r+(n-.5)*.2)*5,0,1);const shade=clamp(.68-dx*.1-dy*.18+(n-.5)*.5,.3,1);const i=(y*128+x)*4;im.data[i]=im.data[i+1]=im.data[i+2]=shade*255;im.data[i+3]=edge*(.55+n*.45)*255;}ctx.putImageData(im,0,0);return new THREE.CanvasTexture(c);}

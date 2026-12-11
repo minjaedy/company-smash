@@ -38,7 +38,7 @@ export function createElectricEffect(scene,body,random=Math.random){
  }
  function stop(){held=false;clock=age=count=0;group.visible=false;core.count=glow.count=0;light.intensity=0;}
  return {start(){if(held)return;held=true;clock=.1;group.visible=true;},stop,
-  update(dt){if(!held)return;age+=dt;clock+=dt;body.updateWorldMatrix(true,false);group.matrix.copy(body.matrixWorld);group.matrixWorldNeedsUpdate=true;
+  update(dt){if(!held)return;age+=dt;clock+=dt;body.updateWorldMatrix(true,false);scene.updateWorldMatrix(true,false);group.matrix.copy(scene.matrixWorld).invert().multiply(body.matrixWorld);group.matrixWorldNeedsUpdate=true;
    if(clock>=.055){clock=0;redraw();}light.intensity=3+Math.sin(age*23)*.45;
   },get held(){return held;},get count(){return count;},get age(){return age;},
   dispose(){stop();scene.remove(group);geometry.dispose();core.material.dispose();glow.material.dispose();core.dispose();glow.dispose();}

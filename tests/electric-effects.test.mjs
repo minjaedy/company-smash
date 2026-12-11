@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {createElectricEffect,createElectricJitter,createElectricVoice} from '../src/electric-effects.js';
 
+test('arcs stay on their own actor when stages are offset and rotated in a group scene',()=>{
+ const root=new THREE.Scene(),stage=new THREE.Scene(),body=new THREE.Group();root.add(stage);stage.add(body);
+ stage.position.set(11,0,-7);stage.rotation.y=.3;body.position.set(-2,1,0);body.rotation.z=.4;
+ const effect=createElectricEffect(stage,body),group=stage.children[1];effect.start();effect.update(.02);root.updateMatrixWorld(true);
+ assert.ok(group.matrixWorld.elements.every((v,i)=>Math.abs(v-body.matrixWorld.elements[i])<1e-10));effect.dispose();
+});
+
 test('electric arcs follow a moving or tilted character and stay bounded during a long hold',()=>{
  const scene=new THREE.Scene(),body=new THREE.Group();scene.add(body);
  const effect=createElectricEffect(scene,body,()=>.3),group=scene.children[1];

@@ -5,11 +5,11 @@ import {createFireParticles,createHeldBurn,createSootCoating} from './fire-effec
 import {createElectricEffect,createElectricJitter,createElectricVoice} from './electric-effects.js';
 
 // A self-contained slapstick stage. City state is parked and restored on exit.
-export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soundEnabled}) {
- const $=id=>document.getElementById(id), clamp=THREE.MathUtils.clamp;
+export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soundEnabled,embedded=false,sharedCamera=null,doc=document}) {
+ const $=id=>doc.getElementById(id), clamp=THREE.MathUtils.clamp;
  const scene=new THREE.Scene();scene.background=new THREE.Color('#101a22');
  scene.fog=new THREE.Fog('#101a22',45,110);
- const camera=new THREE.PerspectiveCamera(36,innerWidth/innerHeight,.1,500);
+ const camera=sharedCamera||new THREE.PerspectiveCamera(36,innerWidth/innerHeight,.1,500);
  scene.add(new THREE.HemisphereLight('#e2efff','#5e443a',2.8));
  const key=new THREE.DirectionalLight('#ffe0c2',4);key.position.set(-5,12,9);scene.add(key);
  const rim=new THREE.DirectionalLight('#78bedb',3);rim.position.set(6,9,-7);scene.add(rim);
@@ -22,6 +22,8 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  trim.rotation.x=-Math.PI/2;trim.position.y=-.015;scene.add(trim);
  const shadow=new THREE.Mesh(new THREE.CircleGeometry(2.2,40),new THREE.MeshBasicMaterial({color:'#02060a',transparent:true,opacity:.35,depthWrite:false}));
  shadow.rotation.x=-Math.PI/2;shadow.position.y=.015;shadow.scale.y=.65;scene.add(shadow);
+ if(embedded){for(const child of [...scene.children])if(child.isLight||child===platform||child===floor||child===trim){scene.remove(child);child.geometry?.dispose();child.material?.dispose();}}
+ const stagePoint=point=>scene.worldToLocal(point),worldPoint=point=>scene.localToWorld(point);
  const headRig=new THREE.Group();
  for(const part of [...npc.g.children])if(part.isMesh&&part.position.y>6)headRig.add(part);
  npc.g.add(headRig);
@@ -97,7 +99,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  function clearBurn(){stopFire();soot.clear();flame.clear();burn.reset();burnClock=0;fireLight.intensity=0;$('viewport').dataset.characterBurn='false';$('viewport').dataset.characterSoot='0';}
  function ignite(point){
   if(burn.held)return;
-  if(point)fireAim.copy(npc.g.worldToLocal(point.clone()));else fireAim.set(0,4.5,1);
+  if(point)fireAim.copy(npc.g.worldToLocal(worldPoint(point.clone())));else fireAim.set(0,4.5,1);
   soot.capture(npc.g,seatedLegs);burn.start();wet=0;reactTime=3.2;
   impactAt(new THREE.Vector3(npc.g.position.x,npc.g.position.y+4.5,1.5),'#ffb755');say('앗 뜨거! 뜨거!');sound('fire');
  }
@@ -111,7 +113,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  function stopElectric(){const id=electricPointer;electricPointer=null;electricKeyboard=false;electricity.stop();electricJitter.reset();syncElectricSound();releasePointer(id);$('viewport').dataset.characterElectric='false';$('viewport').dataset.electricSegments='0';}
  function electrify(point){
   if(electricity.held)return;clearBurn();electricity.start();syncElectricSound();
-  impactAt(point||npc.g.localToWorld(new THREE.Vector3(0,4.5,1.5)),'#a3edff');say('찌릿찌릿! 으아악!');
+  impactAt(point||stagePoint(npc.g.localToWorld(new THREE.Vector3(0,4.5,1.5))),'#a3edff');say('찌릿찌릿! 으아악!');
  }
  const hiddenParts=[];
  const hints={punch:'캐릭터를 톡 눌러 펀치',grab:'손 · 발 · 몸통을 잡아 끌어 보세요',hold:'의자에 앉혀 묶기 · 한 번 더 누르면 풀기',water:'캐릭터를 누르면 양동이로 물을 쏟아요',shoot:'캐릭터를 눌러 발사',slap:'캐릭터를 누르면 뺨을 때려요',fire:'꾹 눌러 화염방사 · 손을 떼면 멈춰요',electric:'꾹 누르면 지지직 · 손을 떼면 멈춰요'};
@@ -141,13 +143,14 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  }
  function select(next){
   tool=next;stopPointer();
-  for(const b of document.querySelectorAll('[data-character-tool]')){
+  for(const b of doc.querySelectorAll('[data-character-tool]')){
    b.classList.toggle('active',b.dataset.characterTool===tool);b.setAttribute('aria-pressed',String(b.dataset.characterTool===tool));
   }
   $('characterHint').textContent=hints[tool];canvas.style.cursor=tool==='grab'?'grab':'crosshair';
   $('viewport').dataset.characterTool=tool;
  }
  function resize(){
+  if(embedded)return;
   const frame=fitCharacterCamera(camera,document,innerWidth,innerHeight);
   baseDistance=frame.distance;viewHeight=4.5;viewX=0;
  }
@@ -168,13 +171,14 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  }
  function enter(){
   if(active)return;
+  if(embedded){scene.add(npc.g);active=true;reset();select('punch');return;}
   parked={parent:npc.g.parent,position:npc.g.position.clone(),rotation:npc.g.rotation.clone(),scale:npc.g.scale.clone(),visible:npc.g.visible,limbs:[...arms,...legs].map(o=>o.rotation.clone()),mouth:mouth.scale.y};
   hiddenParts.length=0;
   for(const p of npc.g.children)if(p.isSprite||p.type==='Group'&&p!==headRig&&!arms.includes(p)&&!legs.includes(p)){hiddenParts.push([p,p.visible]);p.visible=false;}
   baseColor.copy(suit.color);scene.add(npc.g);npc.g.visible=true;active=true;
-  document.body.classList.add('play-character');$('cityControls').hidden=true;$('characterControls').hidden=false;$('characterHeading').hidden=false;
+  doc.body.classList.add('play-character');$('cityControls').hidden=true;$('characterControls').hidden=false;$('characterHeading').hidden=false;
   $('modeCity').setAttribute('aria-pressed','false');$('modeCharacter').setAttribute('aria-pressed','true');$('flash').style.opacity='0';
-  document.querySelector('.right-panel').classList.remove('expanded');$('panelToggle').setAttribute('aria-expanded','false');
+  doc.querySelector('.right-panel').classList.remove('expanded');$('panelToggle').setAttribute('aria-expanded','false');
   reset();select('punch');syncName();onMode(true);resize();$('viewport').dataset.mode='character';
  }
  function exit(){
@@ -185,7 +189,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   for(const [part,visible] of hiddenParts)part.visible=visible;
   // Name sprites may have been replaced by the settings panel while on stage.
   for(const p of npc.g.children)if(p.isSprite&&!hiddenParts.some(([part])=>part===p))p.visible=p.position.y<20;
-  document.body.classList.remove('play-character');$('cityControls').hidden=false;$('characterControls').hidden=true;$('characterHeading').hidden=true;
+  doc.body.classList.remove('play-character');$('cityControls').hidden=false;$('characterControls').hidden=true;$('characterHeading').hidden=true;
   $('characterBubble').classList.remove('show');$('modeCity').setAttribute('aria-pressed','true');$('modeCharacter').setAttribute('aria-pressed','false');
   canvas.style.cursor='';$('viewport').dataset.mode='city';onMode(false);
  }
@@ -195,10 +199,10 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  function hitPoint(e){
   const rect=canvas.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);
   scene.updateMatrixWorld(true);const hits=ray.intersectObject(npc.g,true).filter(h=>{if(!h.object.isMesh)return false;for(let o=h.object;o;o=o.parent)if(!o.visible)return false;return true;});
-  return hits[0]||null;
+  if(hits[0])hits[0].point=stagePoint(hits[0].point);return hits[0]||null;
  }
  function planePoint(e){
-  const rect=canvas.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);return ray.ray.intersectPlane(plane,new THREE.Vector3());
+  const rect=canvas.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);const worldPlane=plane.clone();worldPlane.constant-=scene.position.z;const hit=ray.ray.intersectPlane(worldPlane,new THREE.Vector3());return hit?stagePoint(hit):null;
  }
  function impactAt(point,tint='#ffcf89'){
   impactAge=0;reactTime=1;impact.position.copy(point);impact.scale.setScalar(.2);impact.material.opacity=.9;impact.material.color.set(tint);
@@ -236,7 +240,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   for(let part=object;part&&part!==npc.g;part=part.parent){if(arms.includes(part))return {object:part,kind:'arm'};if(legs.includes(part))return {object:part,kind:'leg'};if(part===headRig)return {object:headRig,kind:'head'};}
   return {object:npc.g,kind:'body'};
  }
- canvas.addEventListener('pointerdown',e=>{
+ function pointerDown(e){
   if(!active||e.button!==0||drag||firePointer!==null||electricPointer!==null)return;
   const hit=hitPoint(e);if(!hit)return;const point=hit.point;e.preventDefault();canvas.setPointerCapture(e.pointerId);
   if(tool==='punch'){punch(point);releasePointer(e.pointerId);}
@@ -248,29 +252,30 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   if(tool==='grab'){
    if(anchored){say('묶여서 못 움직여요 ㅜㅜ');releasePointer(e.pointerId);return;}
    const part=grabPart(hit.object);plane.constant=-point.z;const p=planePoint(e);if(!p){releasePointer(e.pointerId);return;}
-   drag={id:e.pointerId,part,surface:hit.object,local:hit.object.worldToLocal(point.clone()),anchor:point.clone(),target:point.clone(),offset:point.clone().sub(p),v:new THREE.Vector3(),angle:recoil,omega:recoilV+(part.kind==='leg'?.8:0),pivot:new THREE.Vector3(),nextReaction:t+2};
+   drag={id:e.pointerId,part,surface:hit.object,local:hit.object.worldToLocal(worldPoint(point.clone())),anchor:point.clone(),target:point.clone(),offset:point.clone().sub(p),v:new THREE.Vector3(),angle:recoil,omega:recoilV+(part.kind==='leg'?.8:0),pivot:new THREE.Vector3(),nextReaction:t+2};
    for(const rig of limbRigs){rig.angle=recoil+rig.root.rotation.z;rig.omega=recoilV;rig.bend=rig.joint.rotation.z;}
    loose=true;lastVelocity.copy(velocity);canvas.style.cursor='grabbing';gripMark.visible=true;
    $('viewport').dataset.grabPart=part.kind;
    say({arm:'팔 놔주세요 ㅜㅜ',leg:'으악, 거꾸로! 살려줘요!',head:'아아! 머리 놔주세요!',body:'놓아주세요 ㅜㅜ'}[part.kind]);
   }
   if(tool==='water'){pour();releasePointer(e.pointerId);}
- });
- canvas.addEventListener('pointermove',e=>{
+ }
+ function pointerMove(e){
   if(active&&electricPointer===e.pointerId){e.preventDefault();return;}
-  if(active&&firePointer===e.pointerId){e.preventDefault();const hit=hitPoint(e);if(hit)fireAim.copy(npc.g.worldToLocal(hit.point.clone()));return;}
+  if(active&&firePointer===e.pointerId){e.preventDefault();const hit=hitPoint(e);if(hit)fireAim.copy(npc.g.worldToLocal(worldPoint(hit.point.clone())));return;}
   if(!active||!drag||e.pointerId!==drag.id)return;e.preventDefault();const p=planePoint(e);if(!p)return;
   drag.target.copy(p.add(drag.offset));drag.target.x=clamp(drag.target.x,-12,12);drag.target.y=clamp(drag.target.y,.3,15);
- });
+ }
  const finish=e=>{if(drag?.id===e.pointerId||firePointer===e.pointerId||electricPointer===e.pointerId)stopPointer();};
+ if(!embedded){canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);
  canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);canvas.addEventListener('lostpointercapture',finish);
- window.addEventListener('blur',stopPointer);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPointer();});
- document.addEventListener('keyup',e=>{if(e.code==='Space'){if(fireKeyboard)stopFire();if(electricKeyboard)stopElectric();}});
+ window.addEventListener('blur',stopPointer);doc.addEventListener('visibilitychange',()=>{if(doc.hidden)stopPointer();});
+ doc.addEventListener('keyup',e=>{if(e.code==='Space'){if(fireKeyboard)stopFire();if(electricKeyboard)stopElectric();}});}
 
  function update(dt){
   electricJitter.reset();
   t+=dt;dt=Math.min(dt,.035);
-  npc.g.updateMatrixWorld(true);const previousCenter=npc.g.localToWorld(centerOfMass.clone());
+  npc.g.updateMatrixWorld(true);const previousCenter=stagePoint(npc.g.localToWorld(centerOfMass.clone()));
   neckStretch=THREE.MathUtils.lerp(neckStretch,drag?.part.kind==='head'?.7+flopEnergy*.3:0,1-Math.exp(-dt*8));neck.scale.y=1+neckStretch;neck.position.y=5.7+neckStretch*.5;
   let gripAcceleration=new THREE.Vector3();
   if(drag){
@@ -309,11 +314,11 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
    recoil=drag.angle;recoilV=drag.omega;npc.g.rotation.set(0,0,recoil);
    // Keep the exact mesh point under the pointer, even when the elbow/knee bends.
    npc.g.position.copy(drag.anchor).sub(drag.pivot.clone().applyEuler(npc.g.rotation));
-   npc.g.updateMatrixWorld(true);const center=npc.g.localToWorld(centerOfMass.clone());
+   npc.g.updateMatrixWorld(true);const center=stagePoint(npc.g.localToWorld(centerOfMass.clone()));
    velocity.copy(center).sub(previousCenter).divideScalar(Math.max(dt,.001)).clampLength(0,40);
    gripMark.position.copy(drag.anchor);gripMark.position.z+=.15;
    $('viewport').dataset.grabAngle=recoil.toFixed(2);
-   $('viewport').dataset.gripError=drag.surface.localToWorld(drag.local.clone()).distanceTo(drag.anchor).toFixed(5);
+   $('viewport').dataset.gripError=stagePoint(drag.surface.localToWorld(drag.local.clone())).distanceTo(drag.anchor).toFixed(5);
   }else if(loose&&!anchored){
    const flight=stepFlight({x:previousCenter.x,y:previousCenter.y,vx:velocity.x,vy:velocity.y,angle:recoil,omega:recoilV},dt);
    velocity.set(flight.vx,flight.vy,0);recoil=flight.angle;recoilV=flight.omega;npc.g.rotation.set(0,0,recoil);
@@ -332,7 +337,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   let lowest=Infinity,highest=8.6,minX=Infinity,maxX=-Infinity;const contact=new THREE.Vector3();
   const contacts=[[headRig,new THREE.Vector3(0,6.8,0),1.6],...limbRigs.filter(r=>r.root.visible).map(r=>[r.tip,new THREE.Vector3(),r.isArm?.4:.4]),[npc.g,new THREE.Vector3(-1.25,3,0),.3],[npc.g,new THREE.Vector3(1.25,3,0),.3],[npc.g,new THREE.Vector3(0,5.1,0),.3]];
   for(const [object,p,radius] of contacts){
-   if(!object.visible)continue;const world=object.localToWorld(p);if(world.y-radius<lowest){lowest=world.y-radius;contact.copy(world);contact.y-=radius;}highest=Math.max(highest,world.y+radius);minX=Math.min(minX,world.x-radius);maxX=Math.max(maxX,world.x+radius);
+   if(!object.visible)continue;const world=stagePoint(object.localToWorld(p));if(world.y-radius<lowest){lowest=world.y-radius;contact.copy(world);contact.y-=radius;}highest=Math.max(highest,world.y+radius);minX=Math.min(minX,world.x-radius);maxX=Math.max(maxX,world.x+radius);
   }
   if(!anchored&&lowest<.02){
    const lift=.02-lowest;
@@ -341,7 +346,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
     drag.angle+=correction;drag.omega+=correction*2;recoil=drag.angle;recoilV=drag.omega;npc.g.rotation.z=recoil;
     npc.g.position.copy(drag.anchor).sub(drag.pivot.clone().applyEuler(npc.g.rotation));
    }else if(loose){
-    npc.g.position.y+=lift;const center=npc.g.localToWorld(centerOfMass.clone()),rx=contact.x-center.x,ry=contact.y-center.y,inertia=9;
+    npc.g.position.y+=lift;const center=stagePoint(npc.g.localToWorld(centerOfMass.clone())),rx=contact.x-center.x,ry=contact.y-center.y,inertia=9;
     const normalSpeed=velocity.y+recoilV*rx;
     if(normalSpeed<0){const impulse=-normalSpeed*1.25/(1+rx*rx/inertia);velocity.y+=impulse;recoilV+=rx*impulse/inertia;
      const tangent=clamp(-(velocity.x-recoilV*ry)/(1+ry*ry/inertia),-impulse*.6,impulse*.6);velocity.x+=tangent;recoilV-=ry*tangent/inertia;}
@@ -353,7 +358,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   const extent=Math.max(5.5,(maxX-minX)*.6);
   const framing=Math.max(1,(highest+1)/10,extent/5.5),speed=framing*baseDistance>camera.position.z?22:4;
   // Freeze framing during a grab: camera motion must not move the held point off the finger.
-  if(!drag){camera.position.z=THREE.MathUtils.lerp(camera.position.z,baseDistance*framing,1-Math.exp(-dt*speed));viewHeight=THREE.MathUtils.lerp(viewHeight,Math.max(4.5,highest*.5),1-Math.exp(-dt*speed));viewX=THREE.MathUtils.lerp(viewX,loose?(minX+maxX)*.5:0,1-Math.exp(-dt*7));camera.position.set(viewX,viewHeight,camera.position.z);camera.lookAt(viewX,viewHeight,0);camera.updateMatrixWorld(true);}
+  if(!embedded&&!drag){camera.position.z=THREE.MathUtils.lerp(camera.position.z,baseDistance*framing,1-Math.exp(-dt*speed));viewHeight=THREE.MathUtils.lerp(viewHeight,Math.max(4.5,highest*.5),1-Math.exp(-dt*speed));viewX=THREE.MathUtils.lerp(viewX,loose?(minX+maxX)*.5:0,1-Math.exp(-dt*7));camera.position.set(viewX,viewHeight,camera.position.z);camera.lookAt(viewX,viewHeight,0);camera.updateMatrixWorld(true);}
   $('viewport').dataset.ragdoll=String(loose);$('viewport').dataset.bodySpin=recoilV.toFixed(2);
   $('viewport').dataset.bodyPosition=[npc.g.position.x,npc.g.position.y,npc.g.position.z].map(n=>n.toFixed(2)).join(',');
   $('viewport').dataset.stageCamera=[camera.position.y,camera.position.z,highest,extent].map(n=>n.toFixed(2)).join(',');
@@ -362,12 +367,12 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   shadow.position.x=npc.g.position.x;shadow.scale.setScalar(clamp(1-npc.g.position.y*.06,.3,1.2));shadow.scale.y*=.65;
   const wasBurning=burn.active,burning=burn.update(dt);burnClock+=dt;
   if(burn.held){
-   reactTime=Math.max(reactTime,.2);flameOrigin.set(3,-1.8,-10).applyMatrix4(camera.matrixWorld);flameTarget.copy(fireAim);npc.g.localToWorld(flameTarget);
+   reactTime=Math.max(reactTime,.2);flameOrigin.set(3,-1.8,-10).applyMatrix4(camera.matrixWorld);stagePoint(flameOrigin);flameTarget.copy(fireAim);npc.g.localToWorld(flameTarget);stagePoint(flameTarget);
    torch.position.copy(flameOrigin);torch.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),flameTarget.clone().sub(flameOrigin).normalize());torch.visible=true;
   }
   if(burning.flame>0&&burnClock>.035){
    burnClock=0;if(burn.held)flame.stream(flameOrigin,flameTarget,14,.21);
-   for(const y of [.4,2.6,4.9,6.8])flame.plume(npc.g.localToWorld(new THREE.Vector3(0,y,0)),y>6?.75:1,2.7,Math.ceil(burning.flame*3));
+   for(const y of [.4,2.6,4.9,6.8])flame.plume(stagePoint(npc.g.localToWorld(new THREE.Vector3(0,y,0))),y>6?.75:1,2.7,Math.ceil(burning.flame*3));
   }
   if(wasBurning&&!burning.active){clearBurn();say('휴… 다시 멀쩡!');}
   wet=Math.max(0,wet-dt*.09);suit.color.copy(baseColor).multiplyScalar(1-wet*.28);soot.apply(burning.soot);
@@ -398,10 +403,12 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   $('characterBubble').style.left=clamp((label.x*.5+.5)*innerWidth,110,innerWidth-110)+'px';$('characterBubble').style.top=clamp((-label.y*.5+.5)*innerHeight,95,innerHeight-250)+'px';
   $('viewport').dataset.characterParticles=String(particles.length);
  }
- $('modeCharacter').onclick=enter;$('modeCity').onclick=exit;$('characterReset').onclick=()=>{reset();say('휴…');};
- for(const button of document.querySelectorAll('[data-character-tool]'))button.onclick=()=>{const next=button.dataset.characterTool;select(next);if(next==='hold')toggleHold();};
+ if(!embedded){$('modeCharacter').onclick=enter;$('modeCity').onclick=exit;$('characterReset').onclick=()=>{reset();say('휴…');};
+ for(const button of doc.querySelectorAll('[data-character-tool]'))button.onclick=()=>{const next=button.dataset.characterTool;select(next);if(next==='hold')toggleHold();};}
  syncName();
- return {scene,camera,get active(){return active;},enter,exit,update,resize,syncName,pause(){stopPointer();clearBurn();},
+ return {scene,camera,get active(){return active;},get anchored(){return anchored;},hit:hitPoint,pointerDown,pointerMove,pointerUp:finish,select,reset,stop:stopPointer,
+  perform({restart=false}={}){if(restart){lastPunch=-9;bucketAge=3;shotAge=slapAge=2;}if(tool==='fire'){fireKeyboard=true;ignite();}else if(tool==='electric'){electricKeyboard=true;electrify();}else if(tool==='water')pour();else if(tool==='hold')toggleHold();else if(tool==='slap')slap();else if(tool==='shoot')shoot(new THREE.Vector3(npc.g.position.x,npc.g.position.y+4.8,1.2));else if(tool==='grab'){loose=true;velocity.set(7,8,0);recoilV=9;impactAt(npc.g.position.clone().add(new THREE.Vector3(0,4,1)));}else punch();},
+  dispose(){stopPointer();clearBurn();electricity.dispose();scene.removeFromParent();const geo=new Set(),mat=new Set();scene.traverse(o=>{if(o.geometry)geo.add(o.geometry);if(o.material)for(const m of (Array.isArray(o.material)?o.material:[o.material]))mat.add(m);if(o.isInstancedMesh)o.dispose();});geo.forEach(g=>g.dispose());mat.forEach(m=>m.dispose());audio?.close();},enter,exit,update,resize,syncName,pause(){stopPointer();clearBurn();},
   setSuitColor(value){clearBurn();baseColor.set(value);suit.color.copy(baseColor);},
   key(e){if(e.key==='Escape'){exit();return;}if(e.code==='Space'){e.preventDefault();const point=new THREE.Vector3(npc.g.position.x,npc.g.position.y+4.8,1.2);if(tool==='fire'){fireKeyboard=true;ignite();}else if(tool==='electric'){electricKeyboard=true;electrify();}else if(tool==='shoot')shoot(point);else if(tool==='slap')slap();else if(tool==='water')pour();else if(tool==='hold')toggleHold();else punch();}if(e.key.toLowerCase()==='r')reset();if(/^[1-8]$/.test(e.key)){const next=['punch','grab','hold','water','shoot','slap','fire','electric'][Number(e.key)-1];select(next);if(next==='hold')toggleHold();}}
  };

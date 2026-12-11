@@ -1,8 +1,8 @@
 import {CROP_SIZE,FACE_GUIDE,normalizeCrop,zoomCrop,drawCrop,faceCropCanvas} from './image-crop.js';
 
-export function setupFacePhoto({face,toast,viewport,onOpenChange=()=>{},doc=document}){
+export function setupFacePhoto({face,toast,viewport,onOpenChange=()=>{},onChange=()=>{},doc=document}){
  const $=id=>doc.getElementById(id),dialog=$('faceEditor'),file=$('facePhotoFile'),canvas=$('faceCropCanvas'),ctx=canvas.getContext('2d');
- let saved=null,draft=null,opener=null,loadId=0,loading=false;
+ let saved=null,serialized=null,draft=null,opener=null,loadId=0,loading=false;
  const pointers=new Map();let gesture=null;
  canvas.width=canvas.height=CROP_SIZE;
  function status(text){$('facePhotoStatus').textContent=text;}
@@ -37,7 +37,7 @@ export function setupFacePhoto({face,toast,viewport,onOpenChange=()=>{},doc=docu
  $('facePhotoQuick').onclick=()=>saved?open(saved,$('facePhotoQuick')):choose();
  $('facePhotoEdit').onclick=()=>saved&&open(saved,$('facePhotoEdit'));
  $('facePhotoRemove').onclick=()=>{
-  ++loadId;saved=null;face.clear();$('welcomePhotoThumb').removeAttribute('src');updateButtons();status('사진은 서버에 저장되지 않아요');toast('원래 얼굴로 되돌렸어요');
+  ++loadId;saved=null;serialized=null;face.clear();onChange(null);$('welcomePhotoThumb').removeAttribute('src');updateButtons();status('사진은 서버에 저장되지 않아요');toast('원래 얼굴로 되돌렸어요');
  };
  file.onchange=async()=>{
   const selected=file.files?.[0];if(!selected)return;const id=++loadId,trigger=dialog.open?opener:doc.activeElement;
@@ -60,8 +60,8 @@ export function setupFacePhoto({face,toast,viewport,onOpenChange=()=>{},doc=docu
  $('facePhotoApply').onclick=()=>{
   if(!draft||loading)return;
   const output=faceCropCanvas(draft.image,draft.crop,doc);face.apply(output);
-  saved={image:draft.image,crop:{...draft.crop}};$('welcomePhotoThumb').src=output.toDataURL('image/png');
-  updateButtons();status('이 페이지에서만 적용 · 새로고침하면 초기화');close();toast('얼굴 사진을 붙였어요');
+  saved={image:draft.image,crop:{...draft.crop}};const source=doc.createElement('canvas'),scale=Math.min(1,768/Math.max(draft.image.width,draft.image.height));source.width=Math.round(draft.image.width*scale);source.height=Math.round(draft.image.height*scale);source.getContext('2d').drawImage(draft.image,0,0,source.width,source.height);serialized={photo:output.toDataURL('image/webp',.85),source:source.toDataURL('image/jpeg',.78),crop:{...draft.crop}};$('welcomePhotoThumb').src=serialized.photo;
+  updateButtons();status('캐릭터와 함께 이 기기에 저장돼요');close();onChange(serialized);toast('얼굴 사진을 붙였어요');
  };
  $('facePhotoReset').onclick=()=>{if(draft){draft.crop=normalizeCrop(draft.image.width,draft.image.height,{rotation:draft.crop.rotation});draw();}};
  $('facePhotoRotate').onclick=()=>{if(draft){draft.crop=normalizeCrop(draft.image.width,draft.image.height,{rotation:draft.crop.rotation+90});draw();}};
@@ -87,5 +87,13 @@ export function setupFacePhoto({face,toast,viewport,onOpenChange=()=>{},doc=docu
   if(!draft)return;const move={ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]}[e.key];
   if(move){e.preventDefault();draft.crop=normalizeCrop(draft.image.width,draft.image.height,{...draft.crop,x:draft.crop.x+move[0],y:draft.crop.y+move[1]});draw();}
  });
- updateButtons();return {get open(){return dialog.open;}};
+ async function load(value){
+  const id=++loadId;loading=false;saved=null;serialized=null;face.clear();$('welcomePhotoThumb').removeAttribute('src');updateButtons();
+  if(!value?.photo){status('사진은 서버에 저장되지 않아요');return;}
+  const sourceImage=new Image(),faceImage=new Image();sourceImage.src=value.source||value.photo;faceImage.src=value.photo;
+  await Promise.all([sourceImage.decode(),faceImage.decode()]);if(id!==loadId)return;
+  const source=doc.createElement('canvas');source.width=sourceImage.naturalWidth;source.height=sourceImage.naturalHeight;source.getContext('2d').drawImage(sourceImage,0,0);
+  face.apply(faceImage);serialized={photo:value.photo,source:value.source||value.photo,crop:value.crop};saved={image:source,crop:normalizeCrop(source.width,source.height,value.crop||{})};$('welcomePhotoThumb').src=value.photo;updateButtons();status('이 기기에 저장된 사진');
+ }
+ updateButtons();return {load,get data(){return serialized;},get open(){return dialog.open;}};
 }
