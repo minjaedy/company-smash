@@ -97,9 +97,13 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  const torch=new THREE.Mesh(new THREE.CylinderGeometry(.24,.4,1.8,16),material('#57616a',{metalness:.65}));torch.visible=false;scene.add(torch);
  const fireLight=new THREE.PointLight('#ff9638',0,18,1.5);scene.add(fireLight);
  let burnClock=0,firePointer=null,fireKeyboard=false;
+ let burnRunTime=0,burnRunBlend=0,burnRunning=false;
+ // Keep each toy in its own lane, including the five-character mobile layout.
+ const burnRunRange=embedded?1.15:2.6;
+ const burnRunSpeed=2.1+[...npc.name].reduce((sum,c)=>sum+c.codePointAt(0),0)%7*.07;
  const fireAim=new THREE.Vector3(0,4.5,1),flameOrigin=new THREE.Vector3(),flameTarget=new THREE.Vector3();
  function stopFire(){const id=firePointer;firePointer=null;fireKeyboard=false;burn.stop();torch.visible=false;releasePointer(id);$('viewport').dataset.characterFlameHeld='false';}
- function clearBurn(){stopFire();soot.clear();flame.clear();burn.reset();burnClock=0;fireLight.intensity=0;$('viewport').dataset.characterBurn='false';$('viewport').dataset.characterSoot='0';}
+ function clearBurn(){stopFire();soot.clear();flame.clear();burn.reset();burnClock=0;burnRunTime=burnRunBlend=0;burnRunning=false;fireLight.intensity=0;$('viewport').dataset.characterBurn='false';$('viewport').dataset.characterSoot='0';$('viewport').dataset.characterRunning='false';}
  function ignite(point){
   if(burn.held)return;
   if(point)fireAim.copy(npc.g.worldToLocal(worldPoint(point.clone())));else fireAim.set(0,4.5,1);
@@ -221,7 +225,7 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   const labels=[],reaction=reactions.snapshot;
   if(downed)labels.push('쓰러짐');if(state.total)labels.push(state.eyes.some(n=>n>.6)?'눈가 멍':'멍');if(arms)labels.push(arms===2?'양팔 부상':'팔 부상');if(legs)labels.push(legs===2?'양다리 부상':'다리 부상');
   if(wet>.15)labels.push('흠뻑 젖음');if(reaction.red)labels.push('얼얼한 볼');if(reaction.dizzy)labels.push('어질어질');
-  if(burn.active)labels.push(burn.held?'불붙음':'그을음');if(electricity.held||reaction.static)labels.push('찌릿찌릿');if(anchored)labels.push('묶임');
+  if(burn.active)labels.push(burn.held||burn.age<3.4?'불붙음':'그을음');if(electricity.held||reaction.static)labels.push('찌릿찌릿');if(anchored)labels.push('묶임');
   const text=labels.join(' · ');$('characterCondition').hidden=!text;if($('characterCondition').textContent!==text)$('characterCondition').textContent=text;
   $('viewport').dataset.characterWet=wet.toFixed(2);$('viewport').dataset.characterDizzy=String(reaction.dizzy);$('viewport').dataset.characterStatic=String(reaction.static);
  }
@@ -303,6 +307,12 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
  function update(dt){
   reactions.undoPose();electricJitter.reset();
   t+=dt;dt=Math.min(dt,.035);const {arms:armInjuries,legs:legInjuries}=injuries.snapshot;injuries.update(dt,{downed});for(const rig of limbRigs)rig.joint.rotation.x=THREE.MathUtils.lerp(rig.joint.rotation.x,rig.isArm?(armInjuries[rig.index]?-.85:0):(legInjuries[rig.index-2]?.15:0),1-Math.exp(-dt*8));
+  const wasBurning=burn.active,burning=burn.update(dt);
+  const canRun=!anchored&&!downed&&!drag&&!loose&&!electricity.held;
+  burnRunning=canRun&&burning.flame>.05;
+  burnRunBlend=canRun?THREE.MathUtils.lerp(burnRunBlend,burnRunning?1:0,1-Math.exp(-dt*10)):0;
+  if(burnRunBlend>.01)burnRunTime+=dt;else burnRunTime=0;
+  $('viewport').dataset.characterRunning=String(burnRunning);
   npc.g.updateMatrixWorld(true);const previousCenter=stagePoint(npc.g.localToWorld(centerOfMass.clone()));
   neckStretch=THREE.MathUtils.lerp(neckStretch,drag?.part.kind==='head'?.7+flopEnergy*.3:0,1-Math.exp(-dt*8));neck.scale.y=1+neckStretch;neck.position.y=5.7+neckStretch*.5;
   let gripAcceleration=new THREE.Vector3();
@@ -358,13 +368,29 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
    velocity.set(flight.vx,flight.vy,0);recoil=flight.angle;recoilV=flight.omega;npc.g.rotation.set(0,0,recoil);
    npc.g.position.set(flight.x,flight.y,0).sub(centerOfMass.clone().applyEuler(npc.g.rotation));
   }else{
-   velocity.x+=(-npc.g.position.x*12-velocity.x*5)*dt;velocity.y-=18*dt;
+   const run=burnRunBlend>.01,runPhase=burnRunTime*burnRunSpeed;
+   const runTarget=burnRunRange*Math.sin(runPhase)*burnRunBlend;
+   velocity.x+=((runTarget-npc.g.position.x)*(run?36:12)-velocity.x*(run?9:5))*dt;velocity.y-=18*dt;
    if(anchored){velocity.set(0,0,0);npc.g.position.lerp(new THREE.Vector3(0,.04,0),1-Math.exp(-dt*14));}
    else npc.g.position.addScaledVector(velocity,dt);
    const wrapped=Math.atan2(Math.sin(recoil),Math.cos(recoil));recoilV+=(-wrapped*(anchored?65:22)-recoilV*6)*dt;recoil+=recoilV*dt;
    const limp=(legInjuries[0]-legInjuries[1])*.065+(legInjuries[0]+legInjuries[1])*.015*Math.sin(t*6);
    npc.g.rotation.set(0,Math.sin(t*.9)*.06,anchored?clamp(recoil,-.09,.09):recoil+limp);
    for(let i=0;i<2;i++){const target=(i?1:-1)*(armInjuries[i] ? .3 : .08+Math.min(.7,Math.abs(recoil))*.7);arms[i].rotation.z=THREE.MathUtils.lerp(arms[i].rotation.z,anchored?0:target,1-Math.exp(-dt*8));legs[i].rotation.x=Math.sin(t*15+i*Math.PI)*Math.min(.5,Math.max(0,npc.g.position.y)*.3);legs[i].rotation.z=THREE.MathUtils.lerp(legs[i].rotation.z,legInjuries[i]?(i?-.2:.2):0,1-Math.exp(-dt*6));}
+   if(run){
+    const stride=burnRunTime*14,blend=burnRunBlend;
+    npc.g.position.y=THREE.MathUtils.lerp(npc.g.position.y,.05+Math.abs(Math.sin(stride))*.22,blend);velocity.y*=1-blend;
+    npc.g.rotation.y=THREE.MathUtils.lerp(npc.g.rotation.y,Math.cos(runPhase)*.95,blend);
+    npc.g.rotation.z+=Math.cos(runPhase)*-.055*blend;
+    for(let i=0;i<2;i++){
+     const swing=Math.sin(stride+i*Math.PI),side=i?1:-1;
+     legs[i].rotation.x=THREE.MathUtils.lerp(legs[i].rotation.x,swing*.9,blend);
+     const knee=limbRigs[i+2].joint.rotation;
+     knee.x=THREE.MathUtils.lerp(knee.x,(legInjuries[i]?.15:0)+Math.max(0,-swing)*.65,blend);
+     arms[i].rotation.z=THREE.MathUtils.lerp(arms[i].rotation.z,side*(2.25+Math.sin(stride*.8+i)*.3),blend);
+     arms[i].rotation.x=Math.cos(stride+i)*.3*blend;
+    }
+   }else for(const arm of arms)arm.rotation.x*=Math.exp(-dt*12);
   }
   lastVelocity.copy(velocity);
   // Head, feet, hands and torso all collide, including folded and upside-down poses.
@@ -397,10 +423,10 @@ export function createCharacterPlay({canvas,npc,arms,legs,mouth,suit,onMode,soun
   $('viewport').dataset.ragdoll=String(loose);$('viewport').dataset.bodySpin=recoilV.toFixed(2);
   $('viewport').dataset.bodyPosition=[npc.g.position.x,npc.g.position.y,npc.g.position.z].map(n=>n.toFixed(2)).join(',');
   $('viewport').dataset.stageCamera=[camera.position.y,camera.position.z,highest,extent].map(n=>n.toFixed(2)).join(',');
-  reactTime=Math.max(0,reactTime-dt);mouth.scale.y=drag||reactTime>0?1.4:.25;
+  reactTime=Math.max(0,reactTime-dt);mouth.scale.y=drag||burnRunning||reactTime>0?1.4:.25;
   headRig.rotation.y=slapAge<.7?Math.sin(slapAge*12)*.6*Math.exp(-slapAge*3):0;
   shadow.position.x=npc.g.position.x;shadow.scale.setScalar(clamp(1-npc.g.position.y*.06,.3,1.2));shadow.scale.y*=.65;
-  const wasBurning=burn.active,burning=burn.update(dt);burnClock+=dt;
+  burnClock+=dt;
   if(burn.held){
    reactTime=Math.max(reactTime,.2);flameOrigin.set(3,-1.8,-10).applyMatrix4(camera.matrixWorld);stagePoint(flameOrigin);flameTarget.copy(fireAim);npc.g.localToWorld(flameTarget);stagePoint(flameTarget);
    torch.position.copy(flameOrigin);torch.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),flameTarget.clone().sub(flameOrigin).normalize());torch.visible=true;

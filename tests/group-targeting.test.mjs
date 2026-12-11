@@ -35,5 +35,10 @@ test('toggle changes target scope without firing; pointer, held tools, keyboard 
   play.reset();play.select('shoot');click();step(480);assert.equal(state.groupDowned,'true,true,true');assert.equal(state.groupBleeding,'1,1,1');
   click();assert.equal(state.groupActions,'2,2,2');assert.equal(state.groupDowned,'true,true,true');
   play.reset();step();assert.equal(state.groupDowned,'false,false,false');assert.equal(state.groupBleeding,'0,0,0');assert.equal(state.groupLegInjuries,'0,0;0,0;0,0');
+  play.setAll(false);play.select('hold');play.perform();step();const restrained=state.groupAnchored.split(',');assert.equal(restrained.filter(n=>n==='true').length,1);
+  play.setAll(true);play.select('fire');play.perform();step(90);assert.equal(state.groupBurn,'true,true,true');
+  assert.deepEqual(state.groupRunning.split(','),restrained.map(n=>String(n!=='true')),'all-target fire respects each individual chair');
+  play.select('water');play.perform();step(60);assert.equal(state.groupRunning,'false,false,false');assert.equal(state.groupBurn,'false,false,false');
+  play.reset();step();assert.equal(state.groupRunning,'false,false,false');
  }finally{play.exit();await play.configure([]);for(const [key,value] of Object.entries(previous))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });
