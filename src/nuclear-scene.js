@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export const NUCLEAR_TIMING={fireGrow:1.25,shockStart:1.1,shockSpeed:280,cloudStart:2.2};
+export const NUCLEAR_TIMING={fireGrow:.32,fireEnd:.95,shockStart:.45,shockSpeed:280,cloudStart:1.3};
 export function nuclearFlashEnvelope(age){
  if(age<0||age>=.4)return {radius:1,opacity:0,active:false};
  return {radius:Math.min(1,age/.08),opacity:age<.06?age/.06:Math.exp(-(age-.06)*19),active:true};
@@ -50,7 +50,7 @@ export function createNuclearCloud(scene){
   });s.mesh.instanceMatrix.needsUpdate=true;
   const front=Math.max(0,t-NUCLEAR_TIMING.shockStart)*NUCLEAR_TIMING.shockSpeed;s.ring.scale.setScalar(Math.max(1,front));s.ring.material.opacity=Math.max(0,1-front/s.radius)*.8;s.ring.visible=front>0&&front<s.radius;
   const fireRadius=s.radius*THREE.MathUtils.smoothstep(t,0,NUCLEAR_TIMING.fireGrow);
-  s.blast.scale.set(Math.max(.01,fireRadius),Math.max(.01,fireRadius*.48),Math.max(.01,fireRadius));s.blast.material.uniforms.time.value=t;s.blast.material.uniforms.opacity.value=Math.min(.9,t*6)*Math.max(0,1-(t-1.4)/2.2);s.blast.visible=t<3.6;
+  s.blast.scale.set(Math.max(.01,fireRadius),Math.max(.01,fireRadius*.48),Math.max(.01,fireRadius));s.blast.material.uniforms.time.value=t;s.blast.material.uniforms.opacity.value=Math.min(.9,t*12)*THREE.MathUtils.clamp((NUCLEAR_TIMING.fireEnd-t)/(NUCLEAR_TIMING.fireEnd-NUCLEAR_TIMING.fireGrow),0,1);s.blast.visible=t<NUCLEAR_TIMING.fireEnd;
   if(t>=20)clear();
  }
  return {start,update,reset:clear,get active(){return !!shot;}};

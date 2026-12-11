@@ -43,7 +43,7 @@ test('nuclear front reaches every building from either edge, independently of st
  const buildings=[-480,0,480].flatMap(x=>[-252,0,252].map(z=>({x,z,w:30,d:30})));
  for(const [x,z] of [[0,0],[-532,-285],[532,285]]){
   const plan=nuclearCoverage(buildings,x,z);assert.equal(plan.hits.length,9);assert.ok(plan.radius>=Math.max(...plan.hits.map(h=>h.distance)));
-  assert.ok(plan.hits.every(h=>h.delay>=1.1&&h.delay<=plan.duration));
+  assert.ok(plan.hits.every(h=>h.delay>=.45&&h.delay<=plan.duration));
  }
  buildings[0].down=true;assert.equal(nuclearCoverage(buildings,0,0).hits.length,8);
 });
@@ -56,10 +56,11 @@ test('nuclear cloud resets without retaining scene objects; road damage persists
 test('the fireball fills the whole coverage before the mushroom cloud grows',()=>{
  const scene=new THREE.Scene(),cloud=createNuclearCloud(scene);cloud.start(0,0,900);
  const group=scene.children[0],mushroom=group.children[0],shock=group.children[1],fireball=group.children[2];
- cloud.update(.7);assert.equal(mushroom.visible,false);assert.equal(shock.visible,false);assert.ok(fireball.scale.x>400);
- cloud.update(.6);assert.equal(mushroom.visible,false);assert.equal(shock.visible,true);assert.equal(fireball.scale.x,900);
- cloud.update(1.5);assert.equal(mushroom.visible,true);assert.ok(shock.scale.x>400);assert.ok(fireball.material.uniforms.opacity.value<.6);
- cloud.update(1);assert.equal(fireball.visible,false);cloud.reset();assert.equal(scene.children.length,0);
+ cloud.update(.18);assert.equal(mushroom.visible,false);assert.equal(shock.visible,false);assert.ok(fireball.scale.x>400);
+ cloud.update(.17);assert.equal(mushroom.visible,false);assert.equal(shock.visible,false);assert.equal(fireball.scale.x,900);
+ cloud.update(.35);assert.equal(shock.visible,true);assert.ok(fireball.material.uniforms.opacity.value<.5);
+ cloud.update(.3);assert.equal(fireball.visible,false);assert.equal(mushroom.visible,false);
+ cloud.update(1);assert.equal(mushroom.visible,true);assert.ok(shock.scale.x>400);cloud.reset();assert.equal(scene.children.length,0);
 });
 test('flash sweeps across the screen rapidly and is gone within 0.4 real seconds',()=>{
  assert.equal(nuclearFlashEnvelope(.04).radius,.5);
